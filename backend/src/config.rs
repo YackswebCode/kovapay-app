@@ -77,9 +77,10 @@ fn parse_hex32(key: &str) -> anyhow::Result<[u8; 32]> {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let bind: SocketAddr = env_opt("BIND_ADDR")
+            .or_else(|| env_opt("PORT").map(|p| format!("0.0.0.0:{p}")))
             .unwrap_or_else(|| "127.0.0.1:8080".into())
             .parse()
-            .context("BIND_ADDR must be a socket address, e.g. 127.0.0.1:8080")?;
+            .context("BIND_ADDR/PORT must produce a valid socket address")?;
 
         let kova_env = match env_opt("KOVAPAY_ENV").unwrap_or_else(|| "sandbox".into()).as_str() {
             "live" => KovaEnv::Live,
