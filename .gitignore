@@ -1,0 +1,17 @@
+/target
+**/target
+.env
+.env.local
+*.pem
+*.p8
+service-account*.json
+dist
+.DS_Store
+/tmp
+*.apk
+*.aab
+.idea
+.vscode
+
+# built APKs
+/dist

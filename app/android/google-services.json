@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "585145740774",
+    "project_id": "kovapay-6714b",
+    "storage_bucket": "kovapay-6714b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:585145740774:android:e52ccf4d9c00e425e4fa27",
+        "android_client_info": {
+          "package_name": "online.kovapay.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAcV2O_lPUfz498a634_8HQnvUYwGJu2jo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,6 @@
+target
+.git
+dist
+app/assets
+**/*.apk
+**/.DS_Store

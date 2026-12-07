@@ -1,0 +1,15 @@
+[package]
+name = "kovapay-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
