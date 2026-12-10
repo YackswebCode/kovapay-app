@@ -56,6 +56,7 @@ pub struct Config {
     pub kova_webhook_secret: Option<String>,
     pub smtp: Option<SmtpConfig>,
     pub fcm_service_account: Option<String>,
+    pub admin_token: Option<String>,
     pub cors_origins: Vec<String>,
 }
 
@@ -130,6 +131,7 @@ impl Config {
             kova_webhook_secret: env_opt("KOVAPAY_WEBHOOK_SECRET"),
             smtp,
             fcm_service_account: env_opt("FCM_SERVICE_ACCOUNT_FILE"),
+            admin_token: env_opt("ADMIN_TOKEN"),
             cors_origins: env_opt("CORS_ORIGINS")
                 .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
                 .unwrap_or_default(),

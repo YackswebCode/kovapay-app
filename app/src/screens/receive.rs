@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use kovapay_client::format::short_address;
 
 use crate::components::{AppBar, CopyButton, EmptyState, Notice, SectionHead};
-use crate::icons::{AssetGlyph, Icon};
+use crate::icons::{AssetGlyph, Icon, NetworkGlyph};
 use crate::store::{Route, Store, ToastKind};
 use crate::screens::home::AccountCard;
 
@@ -54,6 +54,9 @@ pub fn Receive() -> Element {
                     busy.set(false);
                     if error.is_kyc_required() {
                         store.notify(ToastKind::Error, "Verify your identity to open accounts.");
+                        store.go(Route::Kyc);
+                    } else if error.code() == Some("bvn_required") {
+                        store.notify(ToastKind::Error, error.message());
                         store.go(Route::Kyc);
                     } else {
                         store.notify(ToastKind::Error, error.message());
@@ -138,7 +141,11 @@ pub fn Receive() -> Element {
                             div { class: "row gap-12",
                                 AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 38 }
                                 div { class: "col flex1",
-                                    span { class: "list-title", "{wallet.asset_symbol} · {wallet.network_name}" }
+                                    div { class: "row gap-8",
+                                        span { class: "list-title", "{wallet.asset_symbol}" }
+                                        NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 18 }
+                                        span { class: "tiny muted", "{wallet.network_name}" }
+                                    }
                                     span { class: "mono tiny muted mt-4", "{short_address(&wallet.address)}" }
                                 }
                                 button {

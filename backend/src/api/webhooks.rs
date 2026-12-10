@@ -131,15 +131,6 @@ pub async fn receive(
 }
 
 async fn notify(state: &AppState, user_id: Uuid, event_type: &str, amount: Option<f64>) {
-    if !state.push.is_enabled() {
-        return;
-    }
-    let tokens: Vec<(String,)> = sqlx::query_as("SELECT push_token FROM devices WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
-
     let (title, body) = match event_type {
         e if e.starts_with("deposit") => (
             "Money received",
@@ -159,13 +150,13 @@ async fn notify(state: &AppState, user_id: Uuid, event_type: &str, amount: Optio
         _ => ("KovaPay", "New activity on your account.".to_string()),
     };
 
-    let mut data = std::collections::HashMap::new();
-    data.insert("event".to_string(), event_type.to_string());
-    data.insert("route".to_string(), "activity".to_string());
-
-    for (token,) in tokens {
-        if let Err(e) = state.push.notify(&token, title, &body, data.clone()).await {
-            tracing::warn!(error = %e, "push delivery failed");
-        }
-    }
+    crate::api::notifications::notify_user(
+        state,
+        user_id,
+        event_type,
+        title,
+        &body,
+        json!({ "event": event_type, "route": "notifications" }),
+    )
+    .await;
 }

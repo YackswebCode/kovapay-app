@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod home;
 pub mod kyc;
+pub mod notifications;
 pub mod profile;
 pub mod receive;
 pub mod send;

@@ -4,6 +4,7 @@ name = "KovaPay"
 [bundle]
 identifier = "online.kovapay.mobile"
 publisher = "KovaPay"
+icon = ["assets/icon.png"]
 short_description = "Send and receive crypto, settle in naira."
 long_description = "KovaPay mobile lets you receive crypto from anywhere, settle it into a naira ledger, pay out to any Nigerian bank, and hold NGN and USD virtual accounts."
 

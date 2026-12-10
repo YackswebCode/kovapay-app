@@ -7,7 +7,7 @@ use kovapay_client::format::{naira, short_address};
 use crate::components::{
     AppBar, CopyButton, EmptyState, Notice, QuickAction, SectionHead, TransactionRow,
 };
-use crate::icons::{AssetGlyph, Icon};
+use crate::icons::{AssetGlyph, Icon, NetworkGlyph};
 use crate::platform;
 use crate::store::{Route, Store};
 
@@ -45,6 +45,7 @@ pub fn Home() -> Element {
         "Good evening"
     };
     let loading = dashboard.is_none();
+    let unread = *store.notifications_unread.read();
 
     rsx! {
         div { class: "screen",
@@ -57,15 +58,20 @@ pub fn Home() -> Element {
                     }
                 }
                 div { class: "row gap-8",
-                    button {
-                        class: "icon-btn",
-                        r#type: "button",
-                        aria_label: "Notifications",
-                        onclick: move |_| {
-                            platform::tap();
-                            store.go(Route::Activity);
-                        },
-                        Icon { name: "bell", size: 18 }
+                    div { class: "bell-wrap",
+                        button {
+                            class: "icon-btn",
+                            r#type: "button",
+                            aria_label: "Notifications",
+                            onclick: move |_| {
+                                platform::tap();
+                                store.go(Route::Notifications);
+                            },
+                            Icon { name: "bell", size: 18 }
+                        }
+                        if unread > 0 {
+                            span { class: "bell-badge", if unread > 9 { "9+" } else { "{unread}" } }
+                        }
                     }
                     button {
                         class: "icon-btn",
@@ -148,7 +154,11 @@ pub fn Home() -> Element {
                         r#type: "button",
                         onclick: move |_| store.go(Route::Receive),
                         div { class: "row gap-12",
-                            div { class: "asset-tile", style: "background:#F1F7F3", Icon { name: "bank", size: 20 } }
+                            div {
+                                class: "asset-tile",
+                                style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
+                                Icon { name: "bank", size: 20 }
+                            }
                             div { class: "col flex1",
                                 span { class: "list-title", "Open a naira account" }
                                 span { class: "list-sub", "Your own account number for bank transfers" }
@@ -204,8 +214,9 @@ pub fn Home() -> Element {
                                 },
                                 div { class: "row row--between",
                                     AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 30 }
-                                    span { class: "badge badge--neutral", "{wallet.network_name}" }
+                                    NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 22 }
                                 }
+                                div { class: "tiny muted mt-6", "{wallet.network_name}" }
                                 div { class: "list-title mt-12", "{wallet.asset_symbol}" }
                                 div { class: "mono tiny muted mt-4", "{short_address(&wallet.address)}" }
                             }
@@ -250,7 +261,9 @@ pub fn AccountCard(account: kovapay_client::VirtualAccount) -> Element {
         div { class: "card", style: "margin-bottom:10px",
             div { class: "row row--between",
                 div { class: "row gap-10",
-                    div { class: "asset-tile asset-tile--sm", style: "background:#F1F7F3",
+                    div {
+                        class: "asset-tile asset-tile--sm",
+                        style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
                         Icon { name: "bank", size: 18 }
                     }
                     div { class: "col",

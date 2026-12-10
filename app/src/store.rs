@@ -20,6 +20,7 @@ pub enum Route {
     Kyc,
     Home,
     Activity,
+    Notifications,
     Wallets,
     WalletDetail { id: String },
     CreateWallet,
@@ -147,6 +148,11 @@ pub struct Store {
     pub withdraw_draft: Signal<WithdrawDraft>,
     pub send_result: Signal<Option<SendOutcome>>,
     pub withdraw_result: Signal<Option<WithdrawalOutcome>>,
+    /// The wallet the API just created. The dashboard refresh is async, so the
+    /// detail screen falls back to this until the list catches up.
+    pub created_wallet: Signal<Option<kovapay_client::Wallet>>,
+    pub notifications: Signal<Vec<kovapay_client::Notification>>,
+    pub notifications_unread: Signal<i64>,
     pub refresh_tick: Signal<u32>,
 }
 
@@ -173,6 +179,9 @@ impl Store {
             withdraw_draft: Signal::new(WithdrawDraft::default()),
             send_result: Signal::new(None),
             withdraw_result: Signal::new(None),
+            created_wallet: Signal::new(None),
+            notifications: Signal::new(Vec::new()),
+            notifications_unread: Signal::new(0),
             refresh_tick: Signal::new(0),
         }
     }
@@ -237,6 +246,8 @@ impl Store {
         self.kyc.set(None);
         self.unlocked.set(false);
         self.pending.set(None);
+        self.notifications.set(Vec::new());
+        self.notifications_unread.set(0);
         self.history.write().clear();
     }
 
@@ -311,6 +322,56 @@ impl Store {
                 }
             }
         });
+        store.load_notifications();
+    }
+
+    /// Pulls the first page of notifications plus the unread count.
+    pub fn load_notifications(mut self) {
+        let mut store = self;
+        spawn(async move {
+            if let Ok(page) = store.api.notifications(50, 0).await {
+                store.notifications.set(page.items);
+                store.notifications_unread.set(page.unread);
+            }
+        });
+    }
+
+    pub fn mark_all_notifications_read(mut self) {
+        let mut store = self;
+        spawn(async move {
+            if store.api.mark_all_notifications_read().await.is_ok() {
+                store.notifications.with_mut(|items| {
+                    for item in items.iter_mut() {
+                        if item.read_at.is_none() {
+                            item.read_at = Some(String::from("read"));
+                        }
+                    }
+                });
+                store.notifications_unread.set(0);
+            }
+        });
+    }
+
+    pub fn mark_notification_read(mut self, id: String) {
+        let mut store = self;
+        let id_for_api = id.clone();
+        spawn(async move {
+            if store.api.mark_notification_read(&id_for_api).await.is_ok() {
+                store.notifications.with_mut(|items| {
+                    if let Some(item) = items.iter_mut().find(|n| n.id == id_for_api) {
+                        item.read_at = Some(String::from("read"));
+                    }
+                });
+                let next = (*store.notifications_unread.peek() - 1).max(0);
+                store.notifications_unread.set(next);
+            }
+        });
+    }
+
+    /// Stable install id used to tell this phone apart from another device.
+    pub fn device(&self) -> kovapay_client::api::DeviceInfo {
+        let id = self.prefs.read().device_id.clone();
+        kovapay_client::api::DeviceInfo::default().with_install_id(id)
     }
 
     pub fn load_catalog(mut self) {

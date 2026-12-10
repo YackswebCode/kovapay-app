@@ -425,6 +425,16 @@ pub async fn send_crypto(
     )
     .await;
 
+    crate::api::notifications::notify_user(
+        &state,
+        user.id,
+        "crypto_send",
+        "Crypto sent",
+        &format!("{} {} is on its way to {}.", amount, symbol, short_address(&destination)),
+        json!({ "reference": reference, "network": network_id, "asset": symbol }),
+    )
+    .await;
+
     let result = json!({
         "success": true,
         "transaction": {
@@ -511,16 +521,44 @@ pub async fn create_virtual_account(
         )));
     }
 
+    // KovaPay opens a naira (and USD) account only for a verified BVN, even when
+    // the customer verified their identity with a NIN. Ask the profile screen to
+    // collect it once, then reuse the sealed number here.
+    let sealed_bvn: Option<(Option<Vec<u8>>,)> =
+        sqlx::query_as("SELECT kyc_bvn_ciphertext FROM users WHERE id = $1")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await?;
+    let bvn = sealed_bvn
+        .and_then(|(sealed,)| sealed)
+        .map(|sealed| security::open(&sealed, &state.cfg.encryption_key))
+        .transpose()?;
+    let Some(bvn) = bvn else {
+        return Err(AppError::forbidden(
+            "bvn_required",
+            "Add your BVN in Profile → Identity verification to open this account.",
+        ));
+    };
+
+    let account_name = req
+        .account_name
+        .or_else(|| user.kyc_full_name.clone())
+        .unwrap_or_else(|| user.full_name.clone());
     let mut payload = json!({
         "currency": currency,
-        "identity_reference": user.kyc_reference,
-        "account_name": req.account_name.or_else(|| user.kyc_full_name.clone()).unwrap_or_else(|| user.full_name.clone()),
+        "account_name": account_name,
+        "bvn": bvn,
+        "verification_consent": true,
     });
+    if let Some(reference) = user.kyc_reference.clone() {
+        payload["identity_reference"] = json!(reference);
+    }
     if currency == "USD" {
-        let holder = req
-            .account_holder_reference
-            .ok_or_else(|| AppError::validation("account_holder_reference", "A USD account holder reference is required."))?;
-        payload["account_holder_reference"] = json!(holder);
+        // The provider validates this field as the string "true"; a JSON
+        // boolean is rejected with "permanent must be set to true". It also
+        // fails with that same message when `account_holder_reference` is sent,
+        // so the account is opened from the BVN alone.
+        payload["permanent"] = json!("true");
     }
 
     let key = user.api_key(&state)?;
@@ -567,6 +605,16 @@ pub async fn create_virtual_account(
     )
     .await;
 
+    crate::api::notifications::notify_user(
+        &state,
+        user.id,
+        "account",
+        &format!("{currency} account ready"),
+        &format!("Your {currency} account {account_number} is ready to receive money."),
+        json!({ "currency": currency, "account_number": account_number }),
+    )
+    .await;
+
     Ok(Json(json!({
         "virtual_account": {
             "account_number": account_number,
@@ -589,17 +637,45 @@ pub struct Bank {
 pub async fn banks(State(state): State<AppState>, auth: Auth) -> AppResult<Json<Value>> {
     let user = auth.user(&state).await?;
     let key = user.api_key(&state)?;
-    let payload = state.kova.banks(&key).await.map_err(|e| AppError::Upstream(e.message()))?;
-    let banks: Vec<Bank> = as_array(&payload, &["banks"])
-        .iter()
-        .filter_map(|item| {
-            Some(Bank {
-                name: pick_str(item, &["name", "bank_name"])?,
-                code: pick_str(item, &["code", "bank_code"])?,
-            })
-        })
-        .collect();
-    Ok(Json(json!({ "banks": banks })))
+
+    // The provider only accepts bank codes from its own directory, so its list
+    // is the single source of truth. Mixing in the bundled NIP snapshot mixed
+    // codes for the same bank (for example OPay 999992 vs the provider's own
+    // codes) and payouts failed with "Invalid bank provided".
+    let mut items: Vec<Bank> = Vec::new();
+    let mut provider_ok = false;
+    match state.kova.banks(&key).await {
+        Ok(payload) => {
+            for item in as_array(&payload, &["banks"]).iter() {
+                if let (Some(name), Some(code)) = (
+                    pick_str(item, &["name", "bank_name"]),
+                    pick_str(item, &["code", "bank_code"]),
+                ) {
+                    let name = name.trim().to_string();
+                    let code = code.trim().to_string();
+                    if !name.is_empty() && !code.is_empty() {
+                        items.push(Bank { name, code });
+                    }
+                }
+            }
+            provider_ok = !items.is_empty();
+        }
+        Err(e) => tracing::warn!(error = %e.message(), "bank list unavailable, using bundled list"),
+    }
+
+    // Only fall back when the provider list is unusable: the bundled codes are
+    // not guaranteed to resolve for payouts.
+    if !provider_ok {
+        for (name, code) in crate::banks::all() {
+            items.push(Bank { name, code });
+        }
+    }
+    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    let mut seen_codes = std::collections::HashSet::new();
+    items.retain(|bank| seen_codes.insert(bank.code.clone()));
+
+    Ok(Json(json!({ "banks": items, "provider_list": provider_ok })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -782,6 +858,21 @@ pub async fn withdraw(
         "withdrawal.created",
         &headers,
         json!({ "reference": reference, "amount": amount.to_string() }),
+    )
+    .await;
+
+    crate::api::notifications::notify_user(
+        &state,
+        user.id,
+        "withdrawal",
+        "Withdrawal sent",
+        &format!(
+            "₦{} is on its way to {} · {}.",
+            money_string(amount_to_f64(&amount), 2),
+            account_name,
+            &number[number.len() - 4..]
+        ),
+        json!({ "reference": reference, "status": status }),
     )
     .await;
 

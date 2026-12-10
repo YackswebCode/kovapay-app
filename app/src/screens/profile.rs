@@ -19,7 +19,9 @@ fn SettingRow(
             class: "list-row",
             r#type: "button",
             onclick: move |_| on_click.call(()),
-            div { class: "asset-tile asset-tile--sm", style: "background:#F1F7F3",
+            div {
+                class: "asset-tile asset-tile--sm",
+                style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
                 Icon { name: icon, size: 17 }
             }
             div { class: "col flex1",
@@ -78,11 +80,6 @@ pub fn Profile() -> Element {
         .as_deref()
         .map(relative_time)
         .unwrap_or_default();
-    let environment = if profile.environment.is_empty() {
-        "sandbox".to_string()
-    } else {
-        profile.environment.clone()
-    };
     let signing_out = *working.read();
 
     rsx! {
@@ -115,6 +112,16 @@ pub fn Profile() -> Element {
                         label: "Identity verification".to_string(),
                         value: kyc_value,
                         on_click: move |_| store.go(Route::Kyc),
+                    }
+                    SettingRow {
+                        icon: "bell",
+                        label: "Notifications".to_string(),
+                        value: if *store.notifications_unread.read() > 0 {
+                            format!("{} unread", *store.notifications_unread.read())
+                        } else {
+                            "Activity, security and updates".to_string()
+                        },
+                        on_click: move |_| store.go(Route::Notifications),
                     }
                     SettingRow {
                         icon: "lock",
@@ -156,8 +163,6 @@ pub fn Profile() -> Element {
             div { class: "section",
                 SectionHead { title: "About".to_string() }
                 div { class: "card card--flat", style: "padding:6px 14px",
-                    KeyValue { label: "Environment".to_string(), value: environment }
-                    KeyValue { label: "App version".to_string(), value: "1.0.0 (Android)".to_string() }
                     KeyValue { label: "Support".to_string(), value: "support@kovapay.online".to_string() }
                 }
             }
@@ -304,7 +309,11 @@ pub fn Security() -> Element {
                             let next = !*show_password_form.peek();
                             show_password_form.set(next);
                         },
-                        div { class: "asset-tile asset-tile--sm", style: "background:#F1F7F3", Icon { name: "key", size: 17 } }
+                        div {
+                            class: "asset-tile asset-tile--sm",
+                            style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
+                            Icon { name: "key", size: 17 }
+                        }
                         div { class: "col flex1",
                             span { class: "list-title", "Change password" }
                             span { class: "list-sub", "Needs your current password and PIN" }
@@ -343,7 +352,9 @@ pub fn Security() -> Element {
                     for session in sessions.iter().cloned() {
                         div { class: "card card--flat", style: "margin-bottom:8px",
                             div { class: "row gap-12",
-                                div { class: "asset-tile asset-tile--sm", style: "background:#F1F7F3",
+                                div {
+                                    class: "asset-tile asset-tile--sm",
+                                    style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
                                     Icon { name: "devices", size: 17 }
                                 }
                                 div { class: "col flex1",

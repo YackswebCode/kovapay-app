@@ -57,6 +57,31 @@ verification, keyed per API key. Set it to `false` and provide real KovaPay keys
 Without SMTP configured, verification codes are returned as `debug_code` and shown inside the app so
 local testing never stalls.
 
+The simulator cannot know a bank account holder, so `POST /v1/banks/validate` only returns a fixed
+placeholder name while `KOVAPAY_MOCK=true`. Set `KOVAPAY_MOCK=false` against the sandbox to get the
+real holder name from `sandbox.kovapay.online` (test NUBAN `0123456789` with Access Bank `044`).
+Accounts created while the simulator was on hold mock API keys, so create a new account after the
+switch.
+
+### Banks, identity and notifications
+
+The withdraw screen lists only the banks the provider returns from `GET /v1/banks`; the bundled NIP
+snapshot in `backend/src/banks.rs` is a fallback for when that call fails, because a mixed list sends
+bank codes the provider does not recognise ("Invalid bank provided").
+
+KovaPay opens naira and USD accounts from a verified BVN. A customer who verified with a NIN adds the
+BVN from Profile → Identity (`POST /v1/kyc/identities`); the number is sealed with
+`APP_ENCRYPTION_KEY` and reused for every account request. USD accounts also send
+`"permanent": "true"` (the provider rejects the JSON boolean).
+
+Every money and security event writes to `notifications` and is pushed through FCM when a service
+account is configured (`GET /v1/notifications`, `POST /v1/notifications/{id}/read`,
+`POST /v1/notifications/read-all`). Admins send a platform update with
+`POST /v1/admin/notifications` and the `x-admin-token` header.
+
+Sign-in allows one device per account. A login from a different install is blocked, the owner is
+emailed an alert with a 6-digit approval code, and the app accepts that code to approve the device.
+
 ### Environment
 
 | Variable | Purpose |
@@ -71,6 +96,7 @@ local testing never stalls.
 | `KOVAPAY_WEBHOOK_SECRET` | Verifies `POST /webhooks/kovapay` |
 | `SMTP_*` | OTP delivery |
 | `FCM_SERVICE_ACCOUNT_FILE` | Firebase service account for push |
+| `ADMIN_TOKEN` | Enables `POST /v1/admin/notifications` (send `x-admin-token`) |
 | `CORS_ORIGINS` | Only needed for a web build |
 
 ## Building the Android app
@@ -115,6 +141,21 @@ needs network access. A ready debug APK built here lives at `dist/kovapay-1.0.0-
 
 `armv7-linux-androideabi` is also installed for older devices.
 `app/Dioxus.toml` sets the bundle id `online.kovapay.mobile`, min SDK 24.
+
+### Launcher icon and splash
+
+`dx` generates the Android project with the stock Dioxus/robot icon, so the logo has to be written
+into that generated project after every build:
+
+```bash
+dx build --platform android --target aarch64-linux-android --package kovapay-app
+python3 scripts/android_branding.py      # app/assets/icon.png -> mipmap + Android 12 splash theme
+cd target/dx/kovapay/debug/android/app && ./gradlew assembleDebug --offline
+```
+
+`scripts/android_branding.py` writes `ic_launcher` (48..192 px), `ic_launcher_round`, the adaptive
+foreground (108dp densities), the adaptive-icon XML, the white background colour and the Android 12
+splash theme. Run it again after any `dx build`, because the generated project is rebuilt.
 
 The API base is chosen at build time from `KOVAPAY_API_URL`, falling back to `http://10.0.2.2:8080`.
 Ship a release build with the HTTPS origin of your backend — an HTTPS backend needs no cleartext
@@ -181,6 +222,9 @@ cargo test -p kovapay-api         # security primitives, normalisation, catalog
 * **Camera QR scanning** uses `getUserMedia` + `BarcodeDetector` inside the Android WebView. That
   requires a secure origin (HTTPS) and an up-to-date WebView; otherwise the sheet falls back to
   pasting the address, which always works.
-* **Bank list** — the KovaPay sandbox can return `501` for `/v1/banks`. The withdraw screen then asks
-  for the bank name and code manually.
+* **Bank list** — the KovaPay sandbox returns `501` for `/v1/banks`, so the backend serves a
+  bundled NIP snapshot (`backend/src/banks.rs`, regenerate with `scripts/update_banks.py`) and merges
+  the provider list into it when the live key answers. The withdraw screen picks from that list with
+  a search box inside the dropdown, and resolves the account name through
+  `POST /v1/banks/resolve` (which proxies `/v1/banks/validate`).
 * The bundled `KOVAPAY_MOCK` simulator is for local development only; it moves no real money.

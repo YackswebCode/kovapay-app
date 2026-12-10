@@ -6,7 +6,7 @@ use kovapay_client::format::{crypto_amount, short_address};
 use crate::components::{
     AppBar, CopyButton, EmptyState, Field, Loading, Notice, QrView, SectionHead, Sheet, Toggle,
 };
-use crate::icons::{AssetGlyph, Icon};
+use crate::icons::{AssetGlyph, Icon, NetworkGlyph};
 use crate::platform;
 use crate::store::{Route, Store, ToastKind};
 
@@ -15,9 +15,8 @@ pub fn Wallets() -> Element {
     let mut store = use_context::<Store>();
 
     use_effect(move || {
-        if store.dashboard.read().is_none() {
-            store.load_dashboard();
-        }
+        // Always refresh so newly-created wallets appear without logout/login.
+        store.load_dashboard();
     });
 
     let wallets = store.wallets();
@@ -105,7 +104,19 @@ pub fn WalletDetail() -> Element {
     let mut balance = use_signal(|| None::<String>);
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
-    let wallet = store.wallets().into_iter().find(|w| w.id == id);
+    // The dashboard refresh that follows creation is async, so fall back to the
+    // wallet the API just returned until the list includes it.
+    let wallet = store
+        .wallets()
+        .into_iter()
+        .find(|w| w.id == id)
+        .or_else(|| {
+            store
+                .created_wallet
+                .read()
+                .clone()
+                .filter(|w| w.id == id)
+        });
 
     let wallet_id = id.clone();
     use_effect(move || {
@@ -163,7 +174,10 @@ pub fn WalletDetail() -> Element {
             div { class: "col gap-8 center",
                 AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 56 }
                 h2 { class: "h2", "{wallet.asset_name}" }
-                span { class: "badge badge--neutral", "{wallet.subtitle()}" }
+                div { class: "row gap-8",
+                    NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 22 }
+                    span { class: "badge badge--neutral", "{wallet.subtitle()}" }
+                }
                 if let Some(held) = held.clone() {
                     span { class: "small muted mt-4", "Balance {crypto_amount(&held)} {wallet.asset_symbol}" }
                 }
@@ -304,15 +318,28 @@ pub fn CreateWallet() -> Element {
             match result {
                 Ok(wallet) => {
                     store.notify(ToastKind::Success, format!("{} wallet ready", wallet.asset_symbol));
+                    // Keep the new wallet in state and refresh in the background, so the
+                    // detail screen never shows "Wallet not found" before the list lands.
+                    store.created_wallet.set(Some(wallet.clone()));
                     store.load_dashboard();
                     store.reset_to(Route::Wallets);
                     store.go(Route::WalletDetail { id: wallet.id });
                 }
                 Err(error_value) => {
-                    if error_value.is_kyc_required() {
+                    let msg = error_value.message();
+                    // Some providers return transient readback/funding wording after creation.
+                    // Refresh and send the user to wallet list instead of hard-failing.
+                    if msg.to_ascii_lowercase().contains("wallet not fund")
+                        || msg.to_ascii_lowercase().contains("no wallet fund")
+                        || msg.to_ascii_lowercase().contains("could not be read back")
+                    {
+                        store.load_dashboard();
+                        store.notify(ToastKind::Info, "Wallet created. Refreshing your wallet list…");
+                        store.reset_to(Route::Wallets);
+                    } else if error_value.is_kyc_required() {
                         error.set(Some("Verify your identity before creating wallets.".into()));
                     } else {
-                        error.set(Some(error_value.message()));
+                        error.set(Some(msg));
                     }
                 }
             }
@@ -345,7 +372,7 @@ pub fn CreateWallet() -> Element {
                                         platform::tap();
                                     }
                                 },
-                                Icon { name: "wallet", size: 20 }
+                                NetworkGlyph { icon: chain.icon.clone(), label: chain.native_symbol.clone(), size: 28 }
                                 span { class: "strong", "{chain.name}" }
                                 span { class: "tiny muted", "{chain.native_symbol}" }
                             }

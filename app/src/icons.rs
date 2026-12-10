@@ -189,7 +189,7 @@ fn glyph(name: &str) -> Element {
 #[component]
 pub fn AssetGlyph(symbol: String, #[props(default = 42)] size: u32) -> Element {
     let sym = symbol.trim().to_ascii_lowercase();
-    let url = format!("https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/svg/color/{}.svg", sym);
+    let url = crypto_svg_url(&sym);
     let (bg, fg, glyph, font_size) = style_for(&symbol);
     let radius = (size as f32 * 0.32).round() as u32;
     rsx! {
@@ -199,6 +199,68 @@ pub fn AssetGlyph(symbol: String, #[props(default = 42)] size: u32) -> Element {
                 style: "position:relative;z-index:0;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;opacity:.9",
                 "{glyph}"
             }
+        }
+    }
+}
+
+/// Network icon uses the same crypto CDN icon as the network's native asset.
+#[component]
+pub fn NetworkGlyph(icon: String, label: String, #[props(default = 42)] size: u32) -> Element {
+    let symbol = network_icon_symbol(&icon, &label);
+    let url = crypto_svg_url(&symbol);
+    let (bg, fg, glyph, font_size) = style_for(&symbol);
+    let radius = (size as f32 * 0.32).round() as u32;
+    let initials = label.chars().next().unwrap_or('N').to_uppercase().to_string();
+    let fallback = if glyph == "•" { initials } else { glyph.to_string() };
+    rsx! {
+        div {
+            style: "width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;flex:none;background-color:{bg};background-image:url('{url}');background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;position:relative;border:1px solid rgba(255,255,255,.08);",
+            span {
+                style: "position:relative;z-index:0;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;opacity:.9",
+                "{fallback}"
+            }
+        }
+    }
+}
+
+fn crypto_svg_url(symbol: &str) -> String {
+    format!(
+        "https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@1a63530be6e374711a8554f31b17e4cb92c25fa5/svg/color/{}.svg",
+        symbol.trim().to_ascii_lowercase()
+    )
+}
+
+fn network_icon_symbol(icon: &str, label: &str) -> String {
+    let key = icon.trim().to_ascii_lowercase();
+    match key.as_str() {
+        "eth" | "ethereum" => "eth".into(),
+        "bnb" | "bsc" => "bnb".into(),
+        "pol" | "polygon" | "matic" => "matic".into(),
+        "trx" | "tron" => "trx".into(),
+        "sol" | "solana" => "sol".into(),
+        "btc" | "bitcoin" => "btc".into(),
+        "arb" | "arbitrum" => "eth".into(),
+        "op" | "optimism" => "eth".into(),
+        "base" => "eth".into(),
+        "avax" | "avalanche" => "avax".into(),
+        "ltc" | "litecoin" => "ltc".into(),
+        "doge" | "dogecoin" => "doge".into(),
+        "xrp" => "xrp".into(),
+        "xlm" | "stellar" => "xlm".into(),
+        _ => {
+            let l = label.to_ascii_lowercase();
+            if l.contains("ethereum") || l.contains("arbitrum") || l.contains("optimism") || l.contains("base") { "eth".into() }
+            else if l.contains("bnb") { "bnb".into() }
+            else if l.contains("polygon") { "matic".into() }
+            else if l.contains("tron") { "trx".into() }
+            else if l.contains("solana") { "sol".into() }
+            else if l.contains("bitcoin") { "btc".into() }
+            else if l.contains("avalanche") { "avax".into() }
+            else if l.contains("litecoin") { "ltc".into() }
+            else if l.contains("doge") { "doge".into() }
+            else if l.contains("xrp") { "xrp".into() }
+            else if l.contains("stellar") { "xlm".into() }
+            else { "generic".into() }
         }
     }
 }

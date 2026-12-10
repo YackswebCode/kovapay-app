@@ -38,8 +38,8 @@ const VIEWPORT_JS: &str = r#"
     theme.setAttribute('name', 'theme-color');
     head.appendChild(theme);
   }
-  theme.setAttribute('content', '#0E1A13');
-  document.documentElement.style.background = '#0E1A13';
+  theme.setAttribute('content', '#07110D');
+  document.documentElement.style.background = '#07110D';
 })();
 "#;
 
@@ -100,6 +100,7 @@ fn screen(route: &Route) -> Element {
         Route::Kyc => rsx! { screens::kyc::Kyc {} },
         Route::Home => rsx! { screens::home::Home {} },
         Route::Activity => rsx! { screens::home::Activity {} },
+        Route::Notifications => rsx! { screens::notifications::Notifications {} },
         Route::Wallets => rsx! { screens::wallets::Wallets {} },
         Route::WalletDetail { .. } => rsx! { screens::wallets::WalletDetail {} },
         Route::CreateWallet => rsx! { screens::wallets::CreateWallet {} },
@@ -116,16 +117,12 @@ fn screen(route: &Route) -> Element {
 
 #[component]
 fn SplashScreen() -> Element {
-    let splash = asset!("/assets/splash.jpeg");
+    // The artwork already carries the wordmark and coin set, so the screen shows it
+    // whole (contain) on the same near-black background instead of cropping it.
+    let splash = asset!("/assets/splash.png");
     rsx! {
         div { class: "splash",
             img { class: "splash-image", src: "{splash}", alt: "KovaPay" }
-            div { class: "splash-overlay",
-                div { class: "splash-brand",
-                    span { class: "splash-name", "KovaPay" }
-                    span { class: "splash-tag", "Move money without friction" }
-                }
-            }
         }
     }
 }

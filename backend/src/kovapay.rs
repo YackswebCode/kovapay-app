@@ -507,24 +507,30 @@ impl KovaPay {
                 "virtual_accounts": sim.accounts.get(key.as_str()).cloned().unwrap_or_default()
             }),
             ("GET", "/v1/banks") => json!({
-                "banks": [
-                    { "name": "Access Bank", "code": "044" },
-                    { "name": "Guaranty Trust Bank", "code": "058" },
-                    { "name": "First Bank of Nigeria", "code": "011" },
-                    { "name": "United Bank for Africa", "code": "033" },
-                    { "name": "Zenith Bank", "code": "057" },
-                    { "name": "Kuda Microfinance Bank", "code": "50211" },
-                    { "name": "Opay Digital Services", "code": "999992" },
-                    { "name": "Moniepoint MFB", "code": "50515" },
-                    { "name": "Sterling Bank", "code": "232" },
-                    { "name": "Wema Bank", "code": "035" }
-                ]
+                "banks": crate::banks::BANKS
+                    .iter()
+                    .map(|b| json!({ "name": b.name, "code": b.code }))
+                    .collect::<Vec<_>>()
             }),
-            ("POST", "/v1/banks/validate") => json!({
-                "account_number": body.get("account_number").cloned().unwrap_or(Value::Null),
-                "account_name": "KOVA CUSTOMER",
-                "bank_code": body.get("bank_code").cloned().unwrap_or(Value::Null),
-            }),
+            ("POST", "/v1/banks/validate") => {
+                // A mock cannot know the real holder, but the name should still look
+                // like a resolved NUBAN account rather than a fixed placeholder.
+                let digits: String = body
+                    .get("account_number")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .collect();
+                if digits.len() != 10 {
+                    return json!({ "message": "Enter a 10-digit account number.", "code": "invalid_account" });
+                }
+                json!({
+                    "account_number": digits,
+                    "account_name": "KOVA CUSTOMER",
+                    "bank_code": body.get("bank_code").cloned().unwrap_or(Value::Null),
+                })
+            }
             ("POST", "/v1/withdrawals/fee") => {
                 let amount = body.get("amount").and_then(Value::as_f64).unwrap_or(0.0);
                 let fee = if amount >= 50_000.0 { 50.0 } else { 25.0 };

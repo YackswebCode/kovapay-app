@@ -25,6 +25,10 @@ pub struct UserRow {
     pub kyc_id_type: Option<String>,
     pub kyc_id_masked: Option<String>,
     pub kyc_verified_at: Option<DateTime<Utc>>,
+    pub kyc_bvn_masked: Option<String>,
+    pub kyc_bvn_verified_at: Option<DateTime<Utc>>,
+    pub kyc_nin_masked: Option<String>,
+    pub kyc_nin_verified_at: Option<DateTime<Utc>>,
     pub kova_user_ulid: Option<String>,
     pub kova_key_id: Option<String>,
     pub kova_key_ciphertext: Option<Vec<u8>>,
@@ -39,6 +43,7 @@ impl UserRow {
     pub const COLUMNS: &'static str = "id, email, full_name, phone_number, password_hash, pin_hash, \
         pin_updated_at, pin_failed_attempts, pin_locked_until, email_verified_at, kyc_status, \
         kyc_reference, kyc_full_name, kyc_id_type, kyc_id_masked, kyc_verified_at, \
+        kyc_bvn_masked, kyc_bvn_verified_at, kyc_nin_masked, kyc_nin_verified_at, \
         kova_user_ulid, kova_key_id, kova_key_ciphertext, kova_env, kova_provisioned_at, \
         status, last_login_at, created_at";
 
@@ -69,6 +74,10 @@ impl UserRow {
                 "Verify your identity (BVN or NIN) to use this feature.",
             ))
         }
+    }
+
+    pub fn has_bvn(&self) -> bool {
+        self.kyc_bvn_masked.is_some()
     }
 
     pub fn require_pin(&self) -> AppResult<()> {

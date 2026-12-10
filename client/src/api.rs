@@ -20,11 +20,24 @@ struct Tokens {
 pub struct DeviceInfo {
     pub name: String,
     pub platform: String,
+    /// Stable per-install id (see `Preferences::device_id`).
+    pub id: String,
 }
 
 impl Default for DeviceInfo {
     fn default() -> Self {
-        Self { name: "KovaPay Android".into(), platform: "android".into() }
+        Self { name: "KovaPay Android".into(), platform: "android".into(), id: String::new() }
+    }
+}
+
+impl DeviceInfo {
+    pub fn with_install_id(mut self, id: impl Into<String>) -> Self {
+        self.id = id.into();
+        self
+    }
+
+    fn json(&self) -> Value {
+        json!({ "name": self.name, "platform": self.platform, "id": self.id })
     }
 }
 
@@ -191,7 +204,7 @@ impl Api {
                     "email": email,
                     "password": password,
                     "phone_number": phone_number,
-                    "device": { "name": device.name, "platform": device.platform },
+                    "device": device.json(),
                 })),
                 vec![],
                 false,
@@ -208,7 +221,7 @@ impl Api {
                 Some(json!({
                     "email": email,
                     "code": code,
-                    "device": { "name": device.name, "platform": device.platform },
+                    "device": device.json(),
                 })),
                 vec![],
                 false,
@@ -232,7 +245,13 @@ impl Api {
         decode(value)
     }
 
-    pub async fn login(&self, email: &str, password: &str, device: DeviceInfo) -> Result<TokenBundle, ApiError> {
+    pub async fn login(
+        &self,
+        email: &str,
+        password: &str,
+        device: DeviceInfo,
+        device_code: Option<&str>,
+    ) -> Result<TokenBundle, ApiError> {
         let value = self
             .send(
                 Method::POST,
@@ -240,7 +259,8 @@ impl Api {
                 Some(json!({
                     "email": email,
                     "password": password,
-                    "device": { "name": device.name, "platform": device.platform },
+                    "device": device.json(),
+                    "device_code": device_code,
                 })),
                 vec![],
                 false,
@@ -412,6 +432,64 @@ impl Api {
         decode(self.send(Method::GET, "/v1/kyc", None, vec![], true).await?)
     }
 
+    /// Adds a BVN or NIN after the account is already verified. The provider
+    /// needs a BVN to open naira and USD accounts.
+    pub async fn add_identity(&self, id_type: &str, id_number: &str) -> Result<KycStatus, ApiError> {
+        let value = self
+            .send(
+                Method::POST,
+                "/v1/kyc/identities",
+                Some(json!({
+                    "id_type": id_type,
+                    "id_number": id_number,
+                    "verification_consent": true,
+                })),
+                vec![],
+                true,
+            )
+            .await?;
+        decode(value)
+    }
+
+    // ─── Notifications ──────────────────────────────────────────────────────
+
+    pub async fn notifications(&self, limit: u32, offset: u32) -> Result<NotificationPage, ApiError> {
+        decode(
+            self.send(
+                Method::GET,
+                &format!("/v1/notifications?limit={limit}&offset={offset}"),
+                None,
+                vec![],
+                true,
+            )
+            .await?,
+        )
+    }
+
+    pub async fn mark_notification_read(&self, id: &str) -> Result<(), ApiError> {
+        self.send(
+            Method::POST,
+            &format!("/v1/notifications/{id}/read"),
+            None,
+            vec![],
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn mark_all_notifications_read(&self) -> Result<(), ApiError> {
+        self.send(
+            Method::POST,
+            "/v1/notifications/read-all",
+            None,
+            vec![],
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn verify_kyc(
         &self,
         id_type: &str,
@@ -464,7 +542,11 @@ impl Api {
     ) -> Result<Wallet, ApiError> {
         #[derive(Deserialize)]
         struct Envelope {
-            wallet: Wallet,
+            wallet: Option<Wallet>,
+            #[serde(default)]
+            created: bool,
+            #[serde(default)]
+            message: Option<String>,
         }
         let envelope: Envelope = decode(
             self.send(
@@ -481,7 +563,20 @@ impl Api {
             )
             .await?,
         )?;
-        Ok(envelope.wallet)
+        if let Some(wallet) = envelope.wallet {
+            return Ok(wallet);
+        }
+        if envelope.created {
+            // Creation accepted upstream but local cache not ready yet.
+            return Err(ApiError::from_parts(
+                202,
+                "wallet_pending",
+                envelope
+                    .message
+                    .unwrap_or_else(|| "Wallet created. Refreshing your wallet list.".to_string()),
+            ));
+        }
+        Err(ApiError::Decode)
     }
 
     pub async fn delete_wallet(&self, wallet_id: &str) -> Result<(), ApiError> {

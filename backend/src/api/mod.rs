@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod kyc;
 pub mod money;
+pub mod notifications;
 pub mod profile;
 pub mod wallets;
 pub mod webhooks;

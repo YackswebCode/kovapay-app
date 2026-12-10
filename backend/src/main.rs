@@ -1,5 +1,6 @@
 mod api;
 mod auth_user;
+mod banks;
 mod catalog;
 mod config;
 mod error;
@@ -105,9 +106,18 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/me/security", get(api::profile::security))
         .route("/v1/me/sessions/{id}", delete(api::profile::revoke_session))
         .route("/v1/me/device", post(api::profile::register_device))
+        // Notifications
+        .route(
+            "/v1/notifications",
+            get(api::notifications::list).post(api::notifications::mark_all_read),
+        )
+        .route("/v1/notifications/read-all", post(api::notifications::mark_all_read))
+        .route("/v1/notifications/{id}/read", post(api::notifications::mark_read))
+        .route("/v1/admin/notifications", post(api::notifications::broadcast))
         // Identity
         .route("/v1/kyc", get(api::kyc::status))
         .route("/v1/kyc/verify", post(api::kyc::verify))
+        .route("/v1/kyc/identities", post(api::kyc::add_identity))
         // Wallets
         .route("/v1/catalog", get(api::wallets::catalog))
         .route("/v1/wallets", get(api::wallets::list).post(api::wallets::create))

@@ -330,6 +330,18 @@ pub struct KycStatus {
     #[serde(default)]
     pub verified_at: Option<String>,
     #[serde(default)]
+    pub bvn_masked: Option<String>,
+    #[serde(default)]
+    pub bvn_verified_at: Option<String>,
+    #[serde(default)]
+    pub has_bvn: bool,
+    #[serde(default)]
+    pub nin_masked: Option<String>,
+    #[serde(default)]
+    pub nin_verified_at: Option<String>,
+    #[serde(default)]
+    pub has_nin: bool,
+    #[serde(default)]
     pub can_create_ngn_account: bool,
     #[serde(default)]
     pub can_create_usd_account: bool,
@@ -337,6 +349,49 @@ pub struct KycStatus {
     pub can_send_crypto: bool,
     #[serde(default)]
     pub can_withdraw: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Notification {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub read_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+impl Notification {
+    pub fn is_unread(&self) -> bool {
+        self.read_at.is_none()
+    }
+
+    /// Groups the event kind into the filters shown on the notifications page.
+    pub fn category(&self) -> &'static str {
+        match self.kind.as_str() {
+            "deposit" | "crypto_receive" | "withdrawal" | "crypto_send" | "account" | "identity" => {
+                "activity"
+            }
+            "security" => "security",
+            _ => "updates",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct NotificationPage {
+    #[serde(default)]
+    pub items: Vec<Notification>,
+    #[serde(default)]
+    pub unread: i64,
+    #[serde(default)]
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use kovapay_client::format::relative_time;
 
-use crate::components::{AppBar, Field, Notice, SectionHead, Toggle};
+use crate::components::{AppBar, Field, Notice, SectionHead, Sheet, Toggle};
 use crate::icons::Icon;
 use crate::store::{Route, Store, ToastKind};
 
@@ -26,6 +26,11 @@ pub fn Kyc() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut just_verified = use_signal(|| false);
+    let mut adding = use_signal(String::new);
+    let mut add_number = use_signal(String::new);
+    let mut add_consent = use_signal(|| false);
+    let mut add_error = use_signal(|| None::<String>);
+    let mut add_busy = use_signal(|| false);
 
     use_effect(move || {
         if store.kyc.read().is_none() {
@@ -104,6 +109,61 @@ pub fn Kyc() -> Element {
         });
     };
 
+    let status_now = status.clone();
+    let has_bvn = status_now.as_ref().map(|s| s.has_bvn).unwrap_or(false);
+    let has_nin = status_now.as_ref().map(|s| s.has_nin).unwrap_or(false);
+    let bvn_masked = status_now
+        .as_ref()
+        .and_then(|s| s.bvn_masked.clone())
+        .unwrap_or_default();
+    let nin_masked = status_now
+        .as_ref()
+        .and_then(|s| s.nin_masked.clone())
+        .unwrap_or_default();
+    let adding_type = adding.read().clone();
+    let add_err = add_error.read().clone().unwrap_or_default();
+    let add_loading = *add_busy.read();
+    let add_consented = add_consent();
+
+    let submit_add = move |_| {
+        let kind = adding.read().clone();
+        if kind.is_empty() || *add_busy.peek() {
+            return;
+        }
+        let number: String = add_number
+            .read()
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect();
+        if number.len() != 11 {
+            add_error.set(Some(format!("Enter the 11-digit {} number.", kind.to_uppercase())));
+            return;
+        }
+        if !*add_consent.peek() {
+            add_error.set(Some("Please authorise KovaPay to verify these details.".into()));
+            return;
+        }
+        add_error.set(None);
+        add_busy.set(true);
+        spawn(async move {
+            match store.api.add_identity(&kind, &number).await {
+                Ok(status) => {
+                    add_busy.set(false);
+                    store.kyc.set(Some(status));
+                    adding.set(String::new());
+                    add_number.set(String::new());
+                    add_consent.set(false);
+                    store.notify(ToastKind::Success, format!("{} verified", kind.to_uppercase()));
+                    store.load_dashboard();
+                }
+                Err(error_value) => {
+                    add_busy.set(false);
+                    add_error.set(Some(error_value.message()));
+                }
+            }
+        });
+    };
+
     rsx! {
         div { class: "screen",
             AppBar { title: "Identity".to_string(), back: !store.route.read().is_public() }
@@ -126,6 +186,61 @@ pub fn Kyc() -> Element {
                         div { class: "kv",
                             span { class: "kv-key", "Verified" }
                             span { class: "kv-val", "{verified_at}" }
+                        }
+                    }
+                }
+                div { class: "section",
+                    SectionHead { title: "Account numbers".to_string() }
+                    p { class: "small muted",
+                        "KovaPay needs a verified BVN on file to open a naira or USD account. You can add it here at any time."
+                    }
+                    div { class: "card card--flat mt-12", style: "padding:2px 14px",
+                        div { class: "row row--between", style: "padding:13px 0",
+                            div { class: "col gap-4",
+                                span { class: "list-title", "BVN" }
+                                span { class: "list-sub",
+                                    if has_bvn { "Verified · {bvn_masked}" } else { "Required for naira and USD accounts" }
+                                }
+                            }
+                            if has_bvn {
+                                span { class: "badge", Icon { name: "check", size: 11 } "Added" }
+                            } else {
+                                button {
+                                    class: "text-btn",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        add_error.set(None);
+                                        add_number.set(String::new());
+                                        add_consent.set(false);
+                                        adding.set("bvn".to_string());
+                                    },
+                                    "Add BVN"
+                                }
+                            }
+                        }
+                        div { class: "divider" }
+                        div { class: "row row--between", style: "padding:13px 0",
+                            div { class: "col gap-4",
+                                span { class: "list-title", "NIN" }
+                                span { class: "list-sub",
+                                    if has_nin { "Verified · {nin_masked}" } else { "Optional second identity" }
+                                }
+                            }
+                            if has_nin {
+                                span { class: "badge", Icon { name: "check", size: 11 } "Added" }
+                            } else {
+                                button {
+                                    class: "text-btn",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        add_error.set(None);
+                                        add_number.set(String::new());
+                                        add_consent.set(false);
+                                        adding.set("nin".to_string());
+                                    },
+                                    "Add NIN"
+                                }
+                            }
                         }
                     }
                 }
@@ -178,14 +293,14 @@ pub fn Kyc() -> Element {
                             Field {
                                 label: "First name".to_string(),
                                 value: first_name,
-                                placeholder: "Adaeze".to_string(),
+                                placeholder: "Full Name".to_string(),
                             }
                         }
                         div { class: "flex1",
                             Field {
                                 label: "Last name".to_string(),
                                 value: last_name,
-                                placeholder: "Okonkwo".to_string(),
+                                placeholder: "Full Name".to_string(),
                             }
                         }
                     }
@@ -215,6 +330,47 @@ pub fn Kyc() -> Element {
                 }
                 p { class: "tiny muted center mt-12",
                     "Having trouble? Contact support@kovapay.online"
+                }
+            }
+
+            if !adding_type.is_empty() {
+                Sheet {
+                    title: format!("Add your {}", adding_type.to_uppercase()),
+                    on_close: move |_| adding.set(String::new()),
+                    p { class: "small muted",
+                        "KovaPay verifies this number with the national identity registry. It stays encrypted on our servers."
+                    }
+                    div { class: "mt-12",
+                        Field {
+                            label: format!("{} number", adding_type.to_uppercase()),
+                            value: add_number,
+                            placeholder: "11-digit number".to_string(),
+                            mono: true,
+                        }
+                    }
+                    Toggle {
+                        label: "I authorise this verification".to_string(),
+                        sub: "KovaPay will confirm these details with the identity registry.".to_string(),
+                        value: add_consent,
+                    }
+                    if !add_err.is_empty() {
+                        div { class: "mt-8", Notice { text: add_err.clone(), tone: "danger".to_string() } }
+                    }
+                    div { class: "btn-row mt-16",
+                        button {
+                            class: "btn btn--secondary",
+                            r#type: "button",
+                            onclick: move |_| adding.set(String::new()),
+                            "Cancel"
+                        }
+                        button {
+                            class: "btn btn--primary",
+                            r#type: "button",
+                            disabled: add_loading || !add_consented,
+                            onclick: submit_add,
+                            if add_loading { "Verifying…" } else { "Verify and add" }
+                        }
+                    }
                 }
             }
         }

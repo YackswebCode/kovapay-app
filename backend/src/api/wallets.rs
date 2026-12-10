@@ -166,9 +166,54 @@ pub async fn create(
     })?;
 
     // Cache the new wallet immediately so the UI can show it without a reload.
-    sync(&state, &user).await?;
-    let rows = list_rows(&state, user.id).await?;
+    let _ = sync(&state, &user).await;
+    let mut rows = list_rows(&state, user.id).await?;
     let created_id = pick_str(unwrap_envelope(&response, &["wallet"]), &["ulid", "id", "wallet_id"]);
+
+    // If provider returned a wallet but sync/readback was delayed, persist a local fallback.
+    if created_id.is_some() && !rows.iter().any(|w| Some(&w.kova_wallet_id) == created_id.as_ref()) {
+        let body = unwrap_envelope(&response, &["wallet"]);
+        let fallback_id = created_id.clone().unwrap_or_default();
+        let address = pick_str(body, &["address", "wallet_address", "deposit_address"]);
+        if !fallback_id.is_empty() {
+            if let Some(address) = address {
+                let label = pick_str(body, &["label", "name"]).unwrap_or_else(|| {
+                    match &token_standard {
+                        Some(std) => format!("{symbol} ({std})"),
+                        None => catalog::network(&network_id)
+                            .map(|n| format!("{} ({})", n.native_name, n.name))
+                            .unwrap_or_else(|| symbol.clone()),
+                    }
+                });
+                let auto_convert = pick_bool(body, &["auto_convert"]).unwrap_or(req.auto_convert);
+                let _ = sqlx::query(
+                    "INSERT INTO wallets (id, user_id, kova_wallet_id, network, asset, token_standard,
+                                          label, address, auto_convert)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     ON CONFLICT (user_id, kova_wallet_id) DO UPDATE
+                        SET address = EXCLUDED.address,
+                            label = EXCLUDED.label,
+                            auto_convert = EXCLUDED.auto_convert,
+                            network = EXCLUDED.network,
+                            asset = EXCLUDED.asset,
+                            token_standard = EXCLUDED.token_standard",
+                )
+                .bind(Uuid::new_v4())
+                .bind(user.id)
+                .bind(&fallback_id)
+                .bind(&network_id)
+                .bind(&asset)
+                .bind(&token_standard)
+                .bind(&label)
+                .bind(&address)
+                .bind(auto_convert)
+                .execute(&state.db)
+                .await;
+                rows = list_rows(&state, user.id).await?;
+            }
+        }
+    }
+
     let created = rows
         .iter()
         .find(|w| {
@@ -180,7 +225,10 @@ pub async fn create(
         .or_else(|| {
             rows.iter().rev().find(|w| {
                 w.network == network_id
-                    && (asset.as_ref().map(|a| w.asset.as_deref() == Some(a.as_str())).unwrap_or(true))
+                    && asset
+                        .as_ref()
+                        .map(|a| w.asset.as_deref() == Some(a.as_str()))
+                        .unwrap_or(true)
             })
         })
         .or_else(|| rows.last())
@@ -197,9 +245,14 @@ pub async fn create(
 
     match created {
         Some(wallet) => Ok(Json(json!({ "wallet": wallet }))),
-        None => Err(AppError::Upstream(
-            "The address was created but could not be read back. Pull to refresh.".into(),
-        )),
+        None => {
+            // Upstream accepted creation but no cached row yet; ask client to refresh.
+            Ok(Json(json!({
+                "wallet": null,
+                "created": true,
+                "message": "Wallet created. Refreshing your wallet list."
+            })))
+        }
     }
 }
 

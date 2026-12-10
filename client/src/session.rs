@@ -55,6 +55,9 @@ pub struct Preferences {
     pub hide_balance: bool,
     #[serde(default)]
     pub push_enabled: bool,
+    /// Stable per-install id so the backend can tell this phone from another.
+    #[serde(default)]
+    pub device_id: String,
 }
 
 impl Preferences {
@@ -72,10 +75,15 @@ impl Preferences {
     }
 
     pub fn load(dir: &Path) -> Self {
-        fs::read(Self::path(dir))
+        let mut prefs: Preferences = fs::read(Self::path(dir))
             .ok()
             .and_then(|raw| serde_json::from_slice(&raw).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if prefs.device_id.trim().is_empty() {
+            prefs.device_id = format!("and-{}", uuid::Uuid::new_v4());
+            prefs.save(dir);
+        }
+        prefs
     }
 }
 
@@ -146,7 +154,12 @@ mod tests {
     #[test]
     fn preferences_roundtrip() {
         let dir = std::env::temp_dir().join(format!("kovapay-test-{}", uuid::Uuid::new_v4()));
-        let prefs = Preferences { last_email: "ada@kovapay.online".into(), hide_balance: true, push_enabled: true };
+        let prefs = Preferences {
+            last_email: "ada@kovapay.online".into(),
+            hide_balance: true,
+            push_enabled: true,
+            device_id: "and-test".into(),
+        };
         prefs.save(&dir);
         assert_eq!(Preferences::load(&dir), prefs);
         let _ = fs::remove_dir_all(dir);

@@ -1,12 +1,14 @@
-//! Sending crypto out of a wallet. The amount is quoted in naira before the PIN
-//! approval so the user sees exactly what leaves the ledger.
+//! Sending crypto out. Amount is quoted in naira before PIN approval.
+//! Users do NOT need to create a receiving wallet first; send is funded from the
+//! user's NGN ledger and broadcast via KovaPay's funded hot wallet infrastructure.
 
 use dioxus::prelude::*;
 use kovapay_client::format::{crypto_amount, naira, short_address};
 use kovapay_client::validation;
 
-use crate::components::{AppBar, EmptyState, Field, KeyValue, Notice, SectionHead};
-use crate::icons::{AssetGlyph, Icon};
+use crate::components::{AppBar, Field, KeyValue, Notice, SectionHead};
+use crate::icons::{AssetGlyph, Icon, NetworkGlyph};
+use crate::platform;
 use crate::scan::ScanSheet;
 use crate::store::{PendingAction, Route, SendDraft, Store, ToastKind};
 
@@ -26,7 +28,14 @@ pub fn Send() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut scanning = use_signal(|| false);
+    let mut network_open = use_signal(|| false);
+    let mut asset_open = use_signal(|| false);
 
+    use_effect(move || {
+        store.load_catalog();
+    });
+
+    let catalog = store.catalog.read().clone();
     let chosen_asset = asset.read().clone();
     let chosen_network = network.read().clone();
     let err = error.read().clone().unwrap_or_default();
@@ -36,12 +45,54 @@ pub fn Send() -> Element {
     let available = store.ledger_balance();
     let address_text = address.read().clone();
     let amount_text = amount.read().clone();
+    let networks = catalog.as_ref().map(|c| c.networks.clone()).unwrap_or_default();
+    let assets = catalog
+        .as_ref()
+        .filter(|_| !chosen_network.is_empty())
+        .map(|c| c.assets_for(&chosen_network).into_iter().cloned().collect::<Vec<_>>())
+        .unwrap_or_default();
+
+    // Both pickers show a plain list: native coin first, then the tokens that
+    // this network supports.
+    let chosen_network_name = catalog
+        .as_ref()
+        .and_then(|c| c.network(chosen_network.as_str()).map(|n| n.name.clone()))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| chosen_network.clone());
+    let chosen_network_icon = catalog
+        .as_ref()
+        .and_then(|c| c.network(chosen_network.as_str()).map(|n| n.icon.clone()))
+        .unwrap_or_default();
+    let chosen_native = catalog
+        .as_ref()
+        .and_then(|c| c.network(chosen_network.as_str()).map(|n| n.native_symbol.clone()))
+        .unwrap_or_default();
+    let mut asset_options: Vec<(String, String)> = Vec::new();
+    if !chosen_native.is_empty() {
+        asset_options.push((chosen_native.clone(), "Native coin".to_string()));
+    }
+    for item in assets.iter() {
+        if item.symbol.eq_ignore_ascii_case(&chosen_native) {
+            continue;
+        }
+        let detail = if item.token_standard.is_empty() {
+            item.name.clone()
+        } else {
+            item.token_standard.clone()
+        };
+        asset_options.push((item.symbol.clone(), detail));
+    }
 
     use_effect(move || {
-        if asset.peek().is_empty() {
+        if network.peek().is_empty() {
             if let Some(first) = store.wallets().first() {
                 asset.set(first.asset_symbol.clone());
                 network.set(first.network.clone());
+            } else if let Some(cat) = store.catalog.read().as_ref() {
+                if let Some(first) = cat.networks.first() {
+                    network.set(first.id.clone());
+                    asset.set(first.native_symbol.clone());
+                }
             }
         }
     });
@@ -55,7 +106,7 @@ pub fn Send() -> Element {
         let destination = address.read().trim().to_string();
         let value = amount.read().clone();
         if symbol.is_empty() || chain.is_empty() {
-            error.set(Some("Choose a wallet to send from.".into()));
+            error.set(Some("Choose a network and asset to send.".into()));
             return;
         }
         if !validation::address_valid(&chain, &destination) {
@@ -115,6 +166,12 @@ pub fn Send() -> Element {
                     amount.set(value);
                 }
                 if let Some(hint) = found.network_hint {
+                    if let Some(cat) = store.catalog.read().as_ref() {
+                        if let Some(net) = cat.networks.iter().find(|n| n.id == hint || n.native_symbol.eq_ignore_ascii_case(&hint)) {
+                            network.set(net.id.clone());
+                            asset.set(net.native_symbol.clone());
+                        }
+                    }
                     if let Some(wallet) = store.wallets().into_iter().find(|w| w.network == hint) {
                         asset.set(wallet.asset_symbol.clone());
                         network.set(wallet.network.clone());
@@ -126,53 +183,121 @@ pub fn Send() -> Element {
         }
     };
 
-    if wallets.is_empty() {
-        return rsx! {
-            div { class: "screen",
-                AppBar { title: "Send".to_string(), back: true }
-                EmptyState {
-                    icon: "send".to_string(),
-                    title: "No wallet to send from".to_string(),
-                    text: "Create a wallet, fund your naira ledger, then send crypto out.".to_string(),
-                }
-                button {
-                    class: "btn btn--primary mt-16",
-                    r#type: "button",
-                    onclick: move |_| store.go(Route::CreateWallet),
-                    "Create a wallet"
-                }
-            }
-        };
-    }
-
     rsx! {
         div { class: "screen",
             AppBar { title: "Send crypto".to_string(), back: true }
 
             if stage == 0 {
-                h2 { class: "h2", "Send from your ledger" }
+                h2 { class: "h2", "Send crypto" }
                 p { class: "small muted mt-8",
-                    "Available to spend: {naira(&available)}. Crypto is bought from your naira balance and sent on-chain."
+                    "Available to spend: {naira(&available)}. The crypto is sent via KovaPay and the naira value is charged from your ledger."
                 }
 
                 div { class: "section",
-                    SectionHead { title: "From".to_string() }
-                    div { class: "row wrap gap-8",
-                        for wallet in wallets.iter().cloned() {
+                    SectionHead { title: "Network".to_string() }
+                    if networks.is_empty() {
+                        p { class: "small muted", "Loading networks…" }
+                    } else {
+                        div { class: "bank-select",
                             button {
-                                class: if chosen_asset == wallet.asset_symbol && chosen_network == wallet.network { "chip chip--active" } else { "chip" },
+                                class: "bank-select-trigger",
                                 r#type: "button",
-                                onclick: {
-                                    let symbol = wallet.asset_symbol.clone();
-                                    let chain = wallet.network.clone();
-                                    move |_| {
-                                        asset.set(symbol.clone());
-                                        network.set(chain.clone());
+                                onclick: move |_| {
+                                    let next = !*network_open.peek();
+                                    network_open.set(next);
+                                    if next {
+                                        asset_open.set(false);
                                     }
                                 },
-                                AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 20 }
-                                span { "{wallet.asset_symbol}" }
-                                span { class: "tiny", style: "opacity:.7", "{wallet.network_name}" }
+                                div { class: "row gap-10 flex1",
+                                    NetworkGlyph { icon: chosen_network_icon.clone(), label: chosen_native.clone(), size: 22 }
+                                    span { class: "strong", "{chosen_network_name}" }
+                                }
+                                Icon { name: "chevron_down", size: 18 }
+                            }
+                            if *network_open.read() {
+                                div { class: "bank-pop",
+                                    div { class: "bank-list",
+                                        for chain in networks.iter().cloned() {
+                                            button {
+                                                class: if chosen_network == chain.id { "bank-item bank-item--active" } else { "bank-item" },
+                                                r#type: "button",
+                                                onclick: {
+                                                    let id = chain.id.clone();
+                                                    let native = chain.native_symbol.clone();
+                                                    move |_| {
+                                                        network.set(id.clone());
+                                                        asset.set(native.clone());
+                                                        network_open.set(false);
+                                                        platform::tap();
+                                                    }
+                                                },
+                                                NetworkGlyph { icon: chain.icon.clone(), label: chain.native_symbol.clone(), size: 22 }
+                                                div { class: "col flex1",
+                                                    span { class: "bank-item-name", "{chain.name}" }
+                                                    span { class: "bank-item-code", "{chain.native_symbol}" }
+                                                }
+                                                if chosen_network == chain.id {
+                                                    span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "section",
+                    SectionHead { title: "Asset".to_string() }
+                    if asset_options.is_empty() {
+                        p { class: "small muted", "Select a network to load its assets." }
+                    } else {
+                        div { class: "bank-select",
+                            button {
+                                class: "bank-select-trigger",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let next = !*asset_open.peek();
+                                    asset_open.set(next);
+                                    if next {
+                                        network_open.set(false);
+                                    }
+                                },
+                                div { class: "row gap-10 flex1",
+                                    AssetGlyph { symbol: chosen_asset.clone(), size: 22 }
+                                    span { class: "strong", "{chosen_asset}" }
+                                }
+                                Icon { name: "chevron_down", size: 18 }
+                            }
+                            if *asset_open.read() {
+                                div { class: "bank-pop",
+                                    div { class: "bank-list",
+                                        for option in asset_options.iter().cloned() {
+                                            button {
+                                                class: if chosen_asset == option.0 { "bank-item bank-item--active" } else { "bank-item" },
+                                                r#type: "button",
+                                                onclick: {
+                                                    let symbol = option.0.clone();
+                                                    move |_| {
+                                                        asset.set(symbol.clone());
+                                                        asset_open.set(false);
+                                                        platform::tap();
+                                                    }
+                                                },
+                                                AssetGlyph { symbol: option.0.clone(), size: 22 }
+                                                div { class: "col flex1",
+                                                    span { class: "bank-item-name", "{option.0}" }
+                                                    span { class: "bank-item-code", "{option.1}" }
+                                                }
+                                                if chosen_asset == option.0 {
+                                                    span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

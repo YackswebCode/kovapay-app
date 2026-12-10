@@ -21,6 +21,10 @@ pub struct DeviceInfo {
     pub name: Option<String>,
     #[serde(default)]
     pub platform: Option<String>,
+    /// Stable per-install identifier. Two installs never share it, so a second
+    /// phone is always treated as a new device.
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,15 +182,16 @@ async fn start_session(
     let expires_at = Utc::now() + Duration::seconds(state.cfg.refresh_ttl_secs);
 
     sqlx::query(
-        "INSERT INTO sessions (id, user_id, refresh_hash, device_name, platform, ip_address,
-                               user_agent, expires_at, last_used_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())",
+        "INSERT INTO sessions (id, user_id, refresh_hash, device_name, platform, device_id,
+                               ip_address, user_agent, expires_at, last_used_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())",
     )
     .bind(session_id)
     .bind(user.id)
     .bind(security::sha256_hex(&refresh_token))
     .bind(device.and_then(|d| d.name.clone()))
     .bind(device.and_then(|d| d.platform.clone()))
+    .bind(device.and_then(|d| d.id.clone()))
     .bind(client_ip(headers))
     .bind(user_agent(headers))
     .bind(expires_at)
@@ -372,7 +377,11 @@ pub async fn resend_otp(
     Json(req): Json<ResendOtpRequest>,
 ) -> AppResult<Json<OtpIssuedResponse>> {
     let email = normalize_email(&req.email)?;
-    let purpose = if req.purpose == "reset" { "reset" } else { "signup" };
+    let purpose = match req.purpose.as_str() {
+        "reset" => "reset",
+        "device" => "device",
+        _ => "signup",
+    };
     let ip = client_ip(&headers);
     state.limits.otp.check(format!("otp:{ip}"))?;
     state.limits.otp.check(format!("otp:{email}"))?;
@@ -382,6 +391,9 @@ pub async fn resend_otp(
     };
     if purpose == "signup" && user.is_verified() {
         return Err(AppError::Conflict("This email is already verified.".into()));
+    }
+    if purpose == "device" && active_sessions(&state, user.id).await?.is_empty() {
+        return Err(AppError::Conflict("No device needs approval.".into()));
     }
 
     let (code, ttl) = issue_otp(&state, &user, purpose).await?;
@@ -400,6 +412,66 @@ pub struct LoginRequest {
     pub password: String,
     #[serde(default)]
     pub device: Option<DeviceInfo>,
+    /// Code emailed when a sign-in from a new device is blocked.
+    #[serde(default)]
+    pub device_code: Option<String>,
+}
+
+struct ActiveSession {
+    device_id: Option<String>,
+    device_name: Option<String>,
+    platform: Option<String>,
+    ip_address: Option<String>,
+    created_at: chrono::DateTime<Utc>,
+}
+
+async fn active_sessions(state: &AppState, user_id: Uuid) -> AppResult<Vec<ActiveSession>> {
+    let rows: Vec<(Option<String>, Option<String>, Option<String>, Option<String>, chrono::DateTime<Utc>)> =
+        sqlx::query_as(
+            "SELECT device_id, device_name, platform, ip_address, created_at FROM sessions
+             WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+             ORDER BY created_at DESC LIMIT 10",
+        )
+        .bind(user_id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(device_id, device_name, platform, ip_address, created_at)| ActiveSession {
+            device_id,
+            device_name,
+            platform,
+            ip_address,
+            created_at,
+        })
+        .collect())
+}
+
+/// A device is known when its install id matches, or (for older sessions
+/// without an install id) when the name and platform match too.
+fn device_is_known(sessions: &[ActiveSession], device: Option<&DeviceInfo>) -> bool {
+    let Some(device) = device else { return sessions.is_empty() };
+    let incoming_id = device.id.as_deref().filter(|v| !v.is_empty());
+    sessions.iter().any(|session| match (incoming_id, session.device_id.as_deref()) {
+        (Some(incoming), Some(existing)) => incoming == existing,
+        (None, None) => {
+            session.device_name == device.name && session.platform == device.platform
+        }
+        _ => false,
+    })
+}
+
+fn device_label(device: Option<&DeviceInfo>) -> String {
+    match device {
+        Some(device) => {
+            let name = device.name.clone().unwrap_or_else(|| "Unknown device".into());
+            match device.platform.clone() {
+                Some(platform) if !platform.is_empty() => format!("{name} ({platform})"),
+                _ => name,
+            }
+        }
+        None => "Unknown device".into(),
+    }
 }
 
 pub async fn login(
@@ -432,6 +504,66 @@ pub async fn login(
             "email_unverified",
             "Verify your email with the 6-digit code we sent you.",
         ));
+    }
+
+    // One signed-in device per account. A sign-in from any other device is
+    // blocked and the owner is told by email, with a code to allow it if they
+    // really are the one trying.
+    let sessions = active_sessions(&state, user.id).await?;
+    if !sessions.is_empty() && !device_is_known(&sessions, req.device.as_ref()) {
+        let label = device_label(req.device.as_ref());
+        let ip = client_ip(&headers);
+        let when = Utc::now().format("%d %b %Y, %H:%M UTC").to_string();
+        let submitted = req
+            .device_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty());
+
+        match submitted {
+            Some(code) => {
+                consume_otp(&state, user.id, "device", code).await?;
+                audit(
+                    &state,
+                    Some(user.id),
+                    "auth.new_device_approved",
+                    &headers,
+                    json!({ "device": label, "ip": ip }),
+                )
+                .await;
+            }
+            None => {
+                let (code, _) = issue_otp(&state, &user, "device").await?;
+                state
+                    .mail
+                    .send_device_alert(&user.email, &label, &ip, &when, &code)
+                    .await;
+                audit(
+                    &state,
+                    Some(user.id),
+                    "auth.login_blocked_new_device",
+                    &headers,
+                    json!({ "device": label, "ip": ip }),
+                )
+                .await;
+                crate::api::notifications::notify_user(
+                    &state,
+                    user.id,
+                    "security",
+                    "New sign-in blocked",
+                    &format!("{label} tried to sign in from {ip}. We blocked it and emailed you an approval code."),
+                    json!({ "route": "notifications" }),
+                )
+                .await;
+                return Err(AppError::forbidden(
+                    "new_device_blocked",
+                    format!(
+                        "New sign-in blocked. We emailed a 6-digit approval code to {}. Enter it below to allow this device.",
+                        user.email
+                    ),
+                ));
+            }
+        }
     }
 
     let bundle = start_session(&state, &user, &headers, req.device.as_ref()).await?;

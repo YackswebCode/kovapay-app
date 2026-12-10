@@ -453,7 +453,9 @@ pub fn TransactionRow(tx: Transaction) -> Element {
             if let Some(asset) = tx.asset.clone() {
                 div { class: "asset-tile asset-tile--sm", AssetGlyph { symbol: asset, size: 34 } }
             } else {
-                div { class: "asset-tile asset-tile--sm", style: "background:#F1F7F3",
+                div {
+                    class: "asset-tile asset-tile--sm",
+                    style: "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);",
                     Icon { name: if credit { "receive" } else { "send" }, size: 18 }
                 }
             }

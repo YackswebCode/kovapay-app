@@ -95,7 +95,7 @@ pub fn Register() -> Element {
             let phone_number = if phone_value.is_empty() { None } else { Some(phone_value) };
             match store
                 .api
-                .register(&name, &mail, &pass, phone_number, DeviceInfo::default())
+                .register(&name, &mail, &pass, phone_number, store.device())
                 .await
             {
                 Ok(response) => {
@@ -122,7 +122,7 @@ pub fn Register() -> Element {
                 Field {
                     label: "Full name".to_string(),
                     value: full_name,
-                    placeholder: "Adaeze Okonkwo".to_string(),
+                    placeholder: "Full Name".to_string(),
                 }
                 Field {
                     label: "Email".to_string(),
@@ -213,7 +213,8 @@ pub fn VerifyEmail() -> Element {
         busy.set(true);
         let mail = email_for_verify.clone();
         spawn(async move {
-            match store.api.verify_email(&mail, &entered, DeviceInfo::default()).await {
+            let device = store.device();
+            match store.api.verify_email(&mail, &entered, device).await {
                 Ok(bundle) => {
                     busy.set(false);
                     store.store_session();
@@ -301,11 +302,14 @@ pub fn Login() -> Element {
     let mut store = use_context::<Store>();
     let mut email = use_signal(|| store.prefs.read().last_email.clone());
     let mut password = use_signal(String::new);
+    let mut code = use_signal(String::new);
+    let mut needs_code = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
 
     let err = error.read().clone().unwrap_or_default();
     let loading = *busy.read();
+    let approvals = *needs_code.read();
 
     let submit = move |_| {
         if *busy.peek() {
@@ -313,6 +317,7 @@ pub fn Login() -> Element {
         }
         let mail = email.read().trim().to_lowercase();
         let pass = password.read().clone();
+        let entered = code.read().trim().to_string();
         if !validation::email_valid(&mail) {
             error.set(Some("Enter a valid email address.".into()));
             return;
@@ -321,10 +326,16 @@ pub fn Login() -> Element {
             error.set(Some("Enter your password.".into()));
             return;
         }
+        if *needs_code.peek() && entered.chars().count() != 6 {
+            error.set(Some("Enter the 6-digit code from your email.".into()));
+            return;
+        }
         error.set(None);
         busy.set(true);
+        let device = store.device();
         spawn(async move {
-            match store.api.login(&mail, &pass, DeviceInfo::default()).await {
+            let submitted = if entered.is_empty() { None } else { Some(entered.as_str()) };
+            match store.api.login(&mail, &pass, device, submitted).await {
                 Ok(bundle) => {
                     busy.set(false);
                     store.store_session();
@@ -346,8 +357,26 @@ pub fn Login() -> Element {
                         store.go(Route::VerifyEmail { email: mail, debug_code: None });
                         return;
                     }
+                    if error_value.code() == Some("new_device_blocked") {
+                        needs_code.set(true);
+                        code.set(String::new());
+                    }
                     error.set(Some(error_value.message()));
                 }
+            }
+        });
+    };
+
+    let resend = move |_| {
+        let mail = email.read().trim().to_lowercase();
+        if !validation::email_valid(&mail) {
+            error.set(Some("Enter a valid email address.".into()));
+            return;
+        }
+        spawn(async move {
+            match store.api.resend_otp(&mail, "device").await {
+                Ok(_) => store.notify(ToastKind::Success, "A new approval code is on its way."),
+                Err(error_value) => error.set(Some(error_value.message())),
             }
         });
     };
@@ -371,6 +400,25 @@ pub fn Login() -> Element {
                     secure: true,
                 }
             }
+            if approvals {
+                div { class: "card card--tight mt-16",
+                    p { class: "small muted",
+                        "A different device is signed in to this account. For your safety we blocked this sign-in and emailed you a 6-digit approval code."
+                    }
+                    div { class: "mt-12",
+                        OtpInput { value: code }
+                    }
+                    div { class: "row row--between mt-8",
+                        span { class: "field-hint", "Enter the code to allow this device." }
+                        button {
+                            class: "text-btn",
+                            r#type: "button",
+                            onclick: resend,
+                            "Resend code"
+                        }
+                    }
+                }
+            }
             if !err.is_empty() {
                 div { class: "mt-12", Notice { text: err.clone(), tone: "danger".to_string() } }
             }
@@ -380,20 +428,39 @@ pub fn Login() -> Element {
                 r#type: "button",
                 disabled: loading,
                 onclick: submit,
-                if loading { "Signing in…" } else { "Sign in" }
-            }
-            div { class: "row row--between mt-16",
-                button {
-                    class: "text-btn",
-                    r#type: "button",
-                    onclick: move |_| store.go(Route::Forgot { email: store.prefs.read().last_email.clone() }),
-                    "Forgot password?"
+                if loading {
+                    "Signing in…"
+                } else if approvals {
+                    "Approve this device"
+                } else {
+                    "Sign in"
                 }
+            }
+            if !approvals {
+                div { class: "row row--between mt-16",
+                    button {
+                        class: "text-btn",
+                        r#type: "button",
+                        onclick: move |_| store.go(Route::Forgot { email: store.prefs.read().last_email.clone() }),
+                        "Forgot password?"
+                    }
+                    button {
+                        class: "text-btn",
+                        r#type: "button",
+                        onclick: move |_| store.go(Route::Register),
+                        "Create an account"
+                    }
+                }
+            } else {
                 button {
-                    class: "text-btn",
+                    class: "text-btn mt-16",
                     r#type: "button",
-                    onclick: move |_| store.go(Route::Register),
-                    "Create an account"
+                    onclick: move |_| {
+                        needs_code.set(false);
+                        code.set(String::new());
+                        error.set(None);
+                    },
+                    "Cancel"
                 }
             }
         }
@@ -720,17 +787,7 @@ pub fn Unlock() -> Element {
             if busy {
                 p { class: "tiny center mt-12", style: "color:rgba(226,244,232,.5)", "Checking…" }
             }
-            button {
-                class: "text-btn mt-auto",
-                style: "color:rgba(226,244,232,.7);margin-top:28px",
-                r#type: "button",
-                onclick: move |_| {
-                    platform::tap();
-                    store.sign_out_local();
-                    store.reset_to(Route::Login);
-                },
-                "Sign in with password instead"
-            }
+            div { class: "mt-auto" }
         }
     }
 }

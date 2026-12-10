@@ -6,7 +6,53 @@ use kovapay_client::validation;
 
 use crate::components::{AppBar, Field, KeyValue, Notice, SectionHead};
 use crate::icons::Icon;
+use crate::platform;
 use crate::store::{PendingAction, Route, Store, ToastKind, WithdrawDraft};
+
+/// Resolves the account holder through the backend, which proxies
+/// `POST /v1/banks/validate`. Kept as a free function so both the button and the
+/// automatic 10-digit trigger can use it without cloning closures.
+fn resolve_account(
+    store: Store,
+    mut account_name: Signal<String>,
+    mut error: Signal<Option<String>>,
+    mut resolving: Signal<bool>,
+    number: String,
+    code: String,
+) {
+    if *resolving.peek() {
+        return;
+    }
+    if !validation::account_number_valid(&number) {
+        error.set(Some("Enter a valid 10-digit account number.".into()));
+        return;
+    }
+    if code.is_empty() {
+        error.set(Some("Choose your bank first.".into()));
+        return;
+    }
+    error.set(None);
+    resolving.set(true);
+    spawn(async move {
+        match store.api.resolve_bank(&number, &code).await {
+            Ok(resolved) if !resolved.account_name.trim().is_empty() => {
+                resolving.set(false);
+                account_name.set(resolved.account_name.clone());
+                store.notify(ToastKind::Success, format!("Account: {}", resolved.account_name));
+            }
+            Ok(_) => {
+                resolving.set(false);
+                account_name.set(String::new());
+                error.set(Some("That account number could not be resolved. Check the number and the bank.".into()));
+            }
+            Err(error_value) => {
+                resolving.set(false);
+                account_name.set(String::new());
+                error.set(Some(error_value.message()));
+            }
+        }
+    });
+}
 
 #[component]
 pub fn Withdraw() -> Element {
@@ -14,6 +60,9 @@ pub fn Withdraw() -> Element {
     let initial = store.withdraw_draft.read().clone();
 
     let mut banks = use_signal(Vec::<kovapay_client::Bank>::new);
+    let mut bank_search = use_signal(String::new);
+    let mut bank_open = use_signal(|| false);
+    let mut last_checked = use_signal(String::new);
     let mut bank_code = use_signal(|| initial.bank_code.clone());
     let mut bank_name = use_signal(|| initial.bank_name.clone());
     let mut manual_bank = use_signal(String::new);
@@ -39,8 +88,19 @@ pub fn Withdraw() -> Element {
     let available = store.ledger_balance();
     let list = banks.read().clone();
     let has_banks = !list.is_empty();
+    let search = bank_search.read().clone();
+    let filtered: Vec<kovapay_client::Bank> = if search.trim().is_empty() {
+        list.clone()
+    } else {
+        let q = search.trim().to_ascii_lowercase();
+        list.iter()
+            .filter(|b| b.name.to_ascii_lowercase().contains(&q))
+            .cloned()
+            .collect()
+    };
     let chosen_code = bank_code.read().clone();
     let chosen_name = bank_name.read().clone();
+    let open = *bank_open.read();
     let account_text = account_name.read().clone();
     let account_no = account_number.read().clone();
     let amount_text = amount.read().clone();
@@ -51,38 +111,30 @@ pub fn Withdraw() -> Element {
     let checking = *resolving.read();
 
     let resolve = move |_| {
-        if *resolving.peek() {
-            return;
-        }
         let number = account_number.read().trim().to_string();
         let mut code = bank_code.read().clone();
         if code.is_empty() {
             code = manual_bank.read().trim().to_string();
         }
-        if !validation::account_number_valid(&number) {
-            error.set(Some("Enter a valid 10-digit account number.".into()));
-            return;
-        }
-        if code.is_empty() {
-            error.set(Some("Choose your bank first.".into()));
-            return;
-        }
-        error.set(None);
-        resolving.set(true);
-        spawn(async move {
-            match store.api.resolve_bank(&number, &code).await {
-                Ok(resolved) => {
-                    resolving.set(false);
-                    account_name.set(resolved.account_name.clone());
-                    store.notify(ToastKind::Success, format!("Account: {}", resolved.account_name));
-                }
-                Err(error_value) => {
-                    resolving.set(false);
-                    error.set(Some(error_value.message()));
-                }
-            }
-        });
+        resolve_account(store, account_name, error, resolving, number, code);
     };
+
+    // Once a bank is chosen and the number is complete, resolve the holder name
+    // automatically so the user does not have to press the button.
+    use_effect(move || {
+        let number = account_number.read().trim().to_string();
+        let code = bank_code.read().clone();
+        if !validation::account_number_valid(&number) || code.is_empty() {
+            last_checked.set(String::new());
+            return;
+        }
+        let key = format!("{code}:{number}");
+        if *last_checked.peek() == key {
+            return;
+        }
+        last_checked.set(key);
+        resolve_account(store, account_name, error, resolving, number, code);
+    });
 
     let review = move |_| {
         if *busy.peek() {
@@ -151,26 +203,63 @@ pub fn Withdraw() -> Element {
                     if has_banks {
                         div { class: "field",
                             label { class: "field-label", "Bank" }
-                            select {
-                                class: "select",
-                                onchange: move |e| {
-                                    let code = e.value();
-                                    let name = banks
-                                        .read()
-                                        .iter()
-                                        .find(|b| b.code == code)
-                                        .map(|b| b.name.clone())
-                                        .unwrap_or_default();
-                                    bank_code.set(code);
-                                    bank_name.set(name);
-                                    account_name.set(String::new());
-                                },
-                                option { value: "", selected: chosen_code.is_empty(), "Select your bank" }
-                                for bank in list.iter() {
-                                    option {
-                                        value: "{bank.code}",
-                                        selected: bank.code == chosen_code,
-                                        "{bank.name}"
+                            span { class: "tiny muted", "Bank list · {list.len()} banks available" }
+                            div { class: "bank-select",
+                                button {
+                                    class: "bank-select-trigger",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        let next = !*bank_open.peek();
+                                        bank_open.set(next);
+                                        bank_search.set(String::new());
+                                    },
+                                    span { class: if chosen_name.is_empty() { "muted" } else { "" },
+                                        if chosen_name.is_empty() { "Select your bank" } else { "{chosen_name}" }
+                                    }
+                                    Icon { name: "chevron_down", size: 18 }
+                                }
+                                if open {
+                                    div { class: "bank-pop",
+                                        input {
+                                            class: "bank-search",
+                                            r#type: "text",
+                                            value: "{search}",
+                                            placeholder: "Search bank name",
+                                            autocomplete: "off",
+                                            autocapitalize: "off",
+                                            spellcheck: "false",
+                                            oninput: move |e| bank_search.set(e.value()),
+                                        }
+                                        div { class: "bank-list",
+                                            if filtered.is_empty() {
+                                                p { class: "small muted", style: "padding:14px", "No bank matches that search." }
+                                            }
+                                            for bank in filtered.iter().cloned() {
+                                                button {
+                                                    class: if bank.code == chosen_code { "bank-item bank-item--active" } else { "bank-item" },
+                                                    r#type: "button",
+                                                    onclick: {
+                                                        let code = bank.code.clone();
+                                                        let name = bank.name.clone();
+                                                        move |_| {
+                                                            bank_code.set(code.clone());
+                                                            bank_name.set(name.clone());
+                                                            account_name.set(String::new());
+                                                            last_checked.set(String::new());
+                                                            bank_open.set(false);
+                                                            bank_search.set(String::new());
+                                                            platform::tap();
+                                                        }
+                                                    },
+                                                    div { class: "col flex1",
+                                                        span { class: "bank-item-name", "{bank.name}" }
+                                                    }
+                                                    if bank.code == chosen_code {
+                                                        span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -196,12 +285,23 @@ pub fn Withdraw() -> Element {
                     }
 
                     div { class: "stack mt-16",
-                        Field {
-                            label: "Account number".to_string(),
-                            value: account_number,
-                            placeholder: "0123456789".to_string(),
-                            mono: true,
-                            hint: Some("10-digit NUBAN account number".to_string()),
+                        div { class: "field",
+                            label { class: "field-label", "Account number" }
+                            input {
+                                class: "input input--mono",
+                                r#type: "text",
+                                inputmode: "numeric",
+                                maxlength: "10",
+                                autocomplete: "off",
+                                value: "{account_no}",
+                                placeholder: "0123456789",
+                                oninput: move |e| {
+                                    let digits: String = e.value().chars().filter(|c| c.is_ascii_digit()).take(10).collect();
+                                    account_number.set(digits);
+                                    account_name.set(String::new());
+                                },
+                            }
+                            span { class: "field-hint", "10-digit NUBAN account number" }
                         }
                         if account_text.is_empty() {
                             button {
