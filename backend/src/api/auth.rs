@@ -400,7 +400,7 @@ pub async fn resend_otp(
     Ok(Json(OtpIssuedResponse {
         message: "A new code is on its way.".into(),
         expires_in: ttl,
-        debug_code: if state.mail.is_configured() { None } else { Some(code) },
+        debug_code: if delivered { None } else { Some(code) },
     }))
 }
 
