@@ -49,3 +49,10 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      # Admin token for POST /v1/admin/notifications (x-admin-token header).
+      - key: ADMIN_TOKEN
+        generateValue: true
+      # Firebase push: base64 of the service account JSON (FCM_SERVICE_ACCOUNT_BASE64).
+      # Leave blank to disable push (in-app polling still works).
+      - key: FCM_SERVICE_ACCOUNT_BASE64
+        sync: false
