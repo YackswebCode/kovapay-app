@@ -79,7 +79,7 @@ async fn issue_otp(
     state: &AppState,
     user: &UserRow,
     purpose: &str,
-) -> AppResult<(String, i64)> {
+) -> AppResult<(String, i64, bool)> {
     let code = security::generate_otp();
     let code_hash = security::hash_otp(&code, &state.cfg.encryption_key);
     let ttl = state.cfg.otp_ttl_secs;
@@ -107,11 +107,11 @@ async fn issue_otp(
     .await?;
     tx.commit().await?;
 
-    state
+    let delivered = state
         .mail
         .send_otp(&user.email, &code, purpose, ttl / 60)
         .await;
-    Ok((code, ttl))
+    Ok((code, ttl, delivered))
 }
 
 /// Checks a submitted code against the newest unconsumed code for its purpose,
@@ -297,7 +297,7 @@ pub async fn register(
     .await?;
 
     let user = user_by_id(&state.db, user_id).await?;
-    let (code, ttl) = issue_otp(&state, &user, "signup").await?;
+    let (code, ttl, delivered) = issue_otp(&state, &user, "signup").await?;
 
     audit(&state, Some(user_id), "auth.registered", &headers, json!({ "email": email })).await;
 
@@ -308,7 +308,7 @@ pub async fn register(
             email,
             expires_in: ttl,
             requires_email_verification: true,
-            debug_code: if state.mail.is_configured() { None } else { Some(code) },
+            debug_code: if delivered { None } else { Some(code) },
         }),
     ))
 }
@@ -396,7 +396,7 @@ pub async fn resend_otp(
         return Err(AppError::Conflict("No device needs approval.".into()));
     }
 
-    let (code, ttl) = issue_otp(&state, &user, purpose).await?;
+    let (code, ttl, delivered) = issue_otp(&state, &user, purpose).await?;
     Ok(Json(OtpIssuedResponse {
         message: "A new code is on its way.".into(),
         expires_in: ttl,
@@ -533,7 +533,7 @@ pub async fn login(
                 .await;
             }
             None => {
-                let (code, _) = issue_otp(&state, &user, "device").await?;
+                let (code, _, _) = issue_otp(&state, &user, "device").await?;
                 state
                     .mail
                     .send_device_alert(&user.email, &label, &ip, &when, &code)
@@ -827,8 +827,8 @@ pub async fn forgot_password(
     let mut debug_code = None;
     if let Some(user) = find_user_by_email(&state.db, &email).await? {
         if user.status == "active" {
-            let (code, _) = issue_otp(&state, &user, "reset").await?;
-            if !state.mail.is_configured() {
+            let (code, _, delivered) = issue_otp(&state, &user, "reset").await?;
+            if !delivered {
                 debug_code = Some(code);
             }
             audit(&state, Some(user.id), "auth.password_reset_requested", &headers, json!({})).await;

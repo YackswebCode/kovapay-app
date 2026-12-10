@@ -144,7 +144,7 @@ async fn main() -> anyhow::Result<()> {
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .layer(RequestBodyLimitLayer::new(256 * 1024))
-        .layer(TimeoutLayer::new(Duration::from_secs(45)))
+        .layer(TimeoutLayer::new(Duration::from_secs(120)))
         .layer(cors)
         .with_state(state);
 

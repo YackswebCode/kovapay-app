@@ -148,7 +148,7 @@ impl Mailer {
         self.transport.is_some()
     }
 
-    pub async fn send_otp(&self, to: &str, code: &str, purpose: &str, minutes: i64) {
+    pub async fn send_otp(&self, to: &str, code: &str, purpose: &str, minutes: i64) -> bool {
         let (subject, heading, intro, caption, note) = match purpose {
             "reset" => (
                 "Your KovaPay password reset code",
@@ -182,14 +182,16 @@ impl Mailer {
         let text = format!(
             "{heading}\n\n{intro}\n\n    {code}\n\n{expiry}\n\n{note}\n\nKovaPay — crypto in, naira out.\n"
         );
-        if !self.dispatch(to, subject, text, Some(html)).await {
-            warn!(email = %to, purpose, "SMTP not configured - verification code was not emailed");
+        let delivered = self.dispatch(to, subject, text, Some(html)).await;
+        if !delivered {
+            warn!(email = %to, purpose, "SMTP delivery failed - verification code was not emailed");
         }
         info!(email = %to, purpose, "verification code issued");
+        delivered
     }
 
     /// Used for password changes and other account notices that carry no code.
-    pub async fn send_security_notice(&self, to: &str, subject: &str, body: String) {
+    pub async fn send_security_notice(&self, to: &str, subject: &str, body: String) -> bool {
         let html = layout(
             subject,
             &body,
@@ -197,9 +199,11 @@ impl Mailer {
             "If this was not you, change your password now and contact support@kovapay.online.",
         );
         let text = format!("{subject}\n\n{body}\n\nIf this was not you, contact support@kovapay.online immediately.\n");
-        if !self.dispatch(to, subject, text, Some(html)).await {
-            warn!(email = %to, "SMTP not configured - security notice was not emailed");
+        let delivered = self.dispatch(to, subject, text, Some(html)).await;
+        if !delivered {
+            warn!(email = %to, "SMTP delivery failed - security notice was not emailed");
         }
+        delivered
     }
 
     /// Sent when a sign-in from a new device is blocked.
@@ -210,7 +214,7 @@ impl Mailer {
         ip: &str,
         when: &str,
         code: &str,
-    ) {
+    ) -> bool {
         let subject = "A new device tried to sign in to KovaPay";
         let intro = "We blocked a sign-in to your KovaPay account because it came from a device that is not signed in. Your account and money are safe.";
         let block = format!(
@@ -223,9 +227,11 @@ impl Mailer {
         let text = format!(
             "New device sign-in blocked\n\n{intro}\n\nDevice: {device}\nTime: {when}\nIP address: {ip}\n\nApproval code: {code}\n\nIf this was you, enter the code in the app. If not, do nothing.\n"
         );
-        if !self.dispatch(to, subject, text, Some(html)).await {
-            warn!(email = %to, "SMTP not configured - new device alert was not emailed");
+        let delivered = self.dispatch(to, subject, text, Some(html)).await;
+        if !delivered {
+            warn!(email = %to, "SMTP delivery failed - new device alert was not emailed");
         }
+        delivered
     }
 
     async fn dispatch(&self, to: &str, subject: &str, text: String, html: Option<String>) -> bool {

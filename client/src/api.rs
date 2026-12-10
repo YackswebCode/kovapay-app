@@ -55,8 +55,8 @@ pub struct Api {
 impl Api {
     pub fn new(base: impl Into<String>) -> Self {
         let http = Client::builder()
-            .timeout(Duration::from_secs(30))
-            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(90))
+            .connect_timeout(Duration::from_secs(30))
             .user_agent("KovaPay-Mobile/1.0 (Android)")
             .build()
             .unwrap_or_default();
