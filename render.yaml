@@ -21,14 +21,12 @@ services:
         fromDatabase:
           name: kovapay-db
           property: connectionString
-      # 64 hex chars. Render must not generate these: the app needs hex, so paste
-      # the values from your local .env file.
+      # Generated random strings are accepted: the app derives the 32 byte key
+      # from them. A 64 hex char value from a local .env also works.
       - key: APP_ENCRYPTION_KEY
-        sync: false
+        generateValue: true
       - key: APP_JWT_SECRET
-        sync: false
-      - key: ADMIN_TOKEN
-        sync: false
+        generateValue: true
       - key: KOVAPAY_ENV
         value: sandbox
       - key: KOVAPAY_MOCK
@@ -38,16 +36,16 @@ services:
           type: web
           name: kovapay-api
           property: host
-      # Email (OTP codes, device alerts). Leave blank to log codes instead.
+      # Email for OTP codes and security alerts (mail.kovapay.online, SSL on 465).
       - key: SMTP_HOST
-        sync: false
+        value: mail.kovapay.online
       - key: SMTP_PORT
-        value: "587"
+        value: "465"
+      - key: SMTP_IMPLICIT_TLS
+        value: "true"
+      - key: SMTP_FROM
+        value: "KovaPay <noreply@kovapay.online>"
       - key: SMTP_USERNAME
         sync: false
       - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM
-        sync: false
-      - key: KOVAPAY_WEBHOOK_SECRET
         sync: false

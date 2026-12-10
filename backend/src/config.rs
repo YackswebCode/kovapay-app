@@ -66,12 +66,22 @@ fn env_opt(key: &str) -> Option<String> {
 
 fn parse_hex32(key: &str) -> anyhow::Result<[u8; 32]> {
     let raw = env_opt(key).with_context(|| format!("{key} is required"))?;
-    let bytes = hex::decode(raw.trim()).with_context(|| format!("{key} must be hex"))?;
-    if bytes.len() != 32 {
-        bail!("{key} must decode to exactly 32 bytes (64 hex chars), got {}", bytes.len());
+    // Preferred form: exactly 64 hex chars (32 raw bytes).
+    if raw.len() == 64 && raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        let bytes = hex::decode(&raw).with_context(|| format!("{key} must be hex"))?;
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&bytes);
+        return Ok(out);
     }
+    // Hosted platforms generate random strings. Derive the 32 byte key from them
+    // so a generated value still works, instead of refusing to start.
+    if raw.len() < 16 {
+        bail!("{key} must be 64 hex chars, or a random string of at least 16 chars");
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("kovapay:{key}:{raw}").as_bytes());
     let mut out = [0u8; 32];
-    out.copy_from_slice(&bytes);
+    out.copy_from_slice(&digest);
     Ok(out)
 }
 
