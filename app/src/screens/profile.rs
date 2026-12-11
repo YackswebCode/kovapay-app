@@ -178,7 +178,7 @@ pub fn Profile() -> Element {
 
             button {
                 class: "text-btn mt-16 center",
-                style: "color:#FF8E86",
+                style: "color:#C63A3A",
                 r#type: "button",
                 onclick: move |_| store.go(Route::CloseAccount),
                 "Close my KovaPay account"

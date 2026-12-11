@@ -8,5 +8,17 @@ icon = ["assets/icon.png"]
 short_description = "Send and receive crypto, settle in naira."
 long_description = "KovaPay mobile lets you receive crypto from anywhere, settle it into a naira ledger, pay out to any Nigerian bank, and hold NGN and USD virtual accounts."
 
+[permissions]
+camera = { description = "Scan wallet QR codes to send crypto" }
+notifications = { description = "Transaction and security alerts" }
+
 [android]
 min_sdk = 24
+
+[android.permissions]
+"android.permission.VIBRATE" = { description = "Haptic feedback on taps" }
+
+[android.raw]
+manifest = """
+<uses-feature android:name="android.hardware.camera" android:required="false" />
+"""

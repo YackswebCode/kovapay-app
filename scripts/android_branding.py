@@ -46,7 +46,9 @@ ROUND = "ic_launcher_kova_round"
 FOREGROUND = "ic_launcher_kova_foreground"
 BACKGROUND_RES = "ic_launcher_kova_background"
 BACKGROUND = "#FFFFFF"
-SPLASH_BACKGROUND = "#050C09"
+# Matches the green edge of app/assets/splash.png so the system splash and
+# the in-app splash blend without a dark band.
+SPLASH_BACKGROUND = "#0F7E43"
 
 # Android launcher icon sizes per density bucket.
 LEGACY = {

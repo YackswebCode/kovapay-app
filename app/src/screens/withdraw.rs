@@ -255,7 +255,7 @@ pub fn Withdraw() -> Element {
                                                         span { class: "bank-item-name", "{bank.name}" }
                                                     }
                                                     if bank.code == chosen_code {
-                                                        span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                        span { style: "color:#0A8C4E;display:flex", Icon { name: "check", size: 16 } }
                                                     }
                                                 }
                                             }

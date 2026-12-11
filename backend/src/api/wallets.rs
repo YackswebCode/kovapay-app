@@ -52,7 +52,10 @@ async fn sync(state: &AppState, user: &UserRow) -> AppResult<()> {
         let Some(address) = pick_str(&item, &["address", "wallet_address", "deposit_address"]) else {
             continue;
         };
-        let asset = pick_str(&item, &["asset", "token", "symbol"]).map(|a| a.to_ascii_uppercase());
+        // "token" names the specific asset (USDT on Ethereum). "asset" can carry
+        // the network's native coin, so it must not win over the token.
+        let asset = pick_str(&item, &["token", "asset_symbol", "asset", "symbol"])
+            .map(|a| a.to_ascii_uppercase());
         let token_standard = pick_str(&item, &["token_standard", "standard"]);
         let label = pick_str(&item, &["label", "name"]).unwrap_or_else(|| {
             let symbol = catalog::asset_symbol_for(&network, asset.as_deref());
@@ -74,8 +77,8 @@ async fn sync(state: &AppState, user: &UserRow) -> AppResult<()> {
                     label = EXCLUDED.label,
                     auto_convert = EXCLUDED.auto_convert,
                     network = EXCLUDED.network,
-                    asset = EXCLUDED.asset,
-                    token_standard = EXCLUDED.token_standard",
+                    asset = COALESCE(EXCLUDED.asset, wallets.asset),
+                    token_standard = COALESCE(EXCLUDED.token_standard, wallets.token_standard)",
         )
         .bind(Uuid::new_v4())
         .bind(user.id)
@@ -149,14 +152,21 @@ pub async fn create(
     });
 
     let key = user.api_key(&state)?;
-    let payload = json!({
+    // Only send the fields we have. Sending `"asset": null` makes KovaPay reject
+    // the call ("The asset field must be a string"), which broke native wallets
+    // such as BTC that have no token asset.
+    let mut payload = json!({
         "network": network_id,
         "wallet_type": "deposit",
-        "asset": asset,
-        "token_standard": token_standard,
         "label": label,
         "auto_convert": req.auto_convert,
     });
+    if let Some(asset) = asset.as_deref() {
+        payload["asset"] = json!(asset);
+    }
+    if let Some(standard) = token_standard.as_deref() {
+        payload["token_standard"] = json!(standard);
+    }
 
     let response = state.kova.create_wallet(&key, payload).await.map_err(|e| match e {
         KovaError::Rejected { status, message, .. } if status < 500 => {
@@ -167,8 +177,25 @@ pub async fn create(
 
     // Cache the new wallet immediately so the UI can show it without a reload.
     let _ = sync(&state, &user).await;
-    let mut rows = list_rows(&state, user.id).await?;
     let created_id = pick_str(unwrap_envelope(&response, &["wallet"]), &["ulid", "id", "wallet_id"]);
+
+    // Trust the asset the user picked: the upstream list sometimes reports the
+    // network's native coin while the wallet itself is a token address.
+    if let Some(id) = created_id.as_deref() {
+        let _ = sqlx::query(
+            "UPDATE wallets SET network = $1, asset = $2, token_standard = $3
+              WHERE user_id = $4 AND kova_wallet_id = $5",
+        )
+        .bind(&network_id)
+        .bind(&asset)
+        .bind(&token_standard)
+        .bind(user.id)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    }
+
+    let mut rows = list_rows(&state, user.id).await?;
 
     // If provider returned a wallet but sync/readback was delayed, persist a local fallback.
     if created_id.is_some() && !rows.iter().any(|w| Some(&w.kova_wallet_id) == created_id.as_ref()) {

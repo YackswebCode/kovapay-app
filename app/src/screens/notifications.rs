@@ -28,11 +28,11 @@ fn icon_for(kind: &str) -> &'static str {
 
 fn tint_for(kind: &str) -> &'static str {
     match kind {
-        "security" => "background:rgba(255,142,134,.12);color:#FF8E86;border:1px solid rgba(255,142,134,.22);",
+        "security" => "background:rgba(229,72,77,.10);color:#C63A3A;border:1px solid rgba(229,72,77,.22);",
         "deposit" | "crypto_receive" => {
             "background:rgba(0,208,90,.12);color:#0A6A3A;border:1px solid rgba(0,208,90,.18);"
         }
-        _ => "background:rgba(94,234,154,.10);color:#0E7A45;border:1px solid rgba(94,234,154,.16);",
+        _ => "background:rgba(18,183,106,.10);color:#0A8C4E;border:1px solid rgba(18,183,106,.18);",
     }
 }
 

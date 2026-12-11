@@ -104,7 +104,8 @@ pub fn address_valid(network: &str, address: &str) -> bool {
         return false;
     }
     match network {
-        "ethereum" | "bsc" | "polygon" | "arbitrum" | "optimism" | "base" | "avalanche" => {
+        "ethereum" | "bsc" | "polygon" | "arbitrum" | "optimism" | "base" | "avalanche"
+        | "fantom" | "cronos" | "linea" | "scroll" | "zksync" | "celo" | "mantle" => {
             address.starts_with("0x")
                 && address.len() == 42
                 && address[2..].chars().all(|c| c.is_ascii_hexdigit())

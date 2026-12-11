@@ -238,7 +238,7 @@ pub fn Send() -> Element {
                                                     span { class: "bank-item-code", "{chain.native_symbol}" }
                                                 }
                                                 if chosen_network == chain.id {
-                                                    span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                    span { style: "color:#0A8C4E;display:flex", Icon { name: "check", size: 16 } }
                                                 }
                                             }
                                         }
@@ -292,7 +292,7 @@ pub fn Send() -> Element {
                                                     span { class: "bank-item-code", "{option.1}" }
                                                 }
                                                 if chosen_asset == option.0 {
-                                                    span { style: "color:#5EEA9A;display:flex", Icon { name: "check", size: 16 } }
+                                                    span { style: "color:#0A8C4E;display:flex", Icon { name: "check", size: 16 } }
                                                 }
                                             }
                                         }

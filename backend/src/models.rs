@@ -160,9 +160,10 @@ impl From<&WalletRow> for WalletDto {
     fn from(wallet: &WalletRow) -> Self {
         let network = catalog::network(&wallet.network);
         let symbol = catalog::asset_symbol_for(&wallet.network, wallet.asset.as_deref());
-        let asset = catalog::ASSETS.iter().find(|a| {
-            a.symbol.eq_ignore_ascii_case(&symbol) && a.token_standard == wallet.token_standard.clone().unwrap_or_default()
-        });
+        // Look the token up on its network first, then by standard, so a USDT
+        // wallet on Ethereum reads "USDT Tether USD", never "ETH Ether".
+        let asset = catalog::find_asset(&wallet.network, &symbol, wallet.token_standard.as_deref());
+        let is_token = wallet.asset.as_deref().is_some_and(|a| !a.trim().is_empty());
         Self {
             id: wallet.id,
             network: wallet.network.clone(),
@@ -170,15 +171,15 @@ impl From<&WalletRow> for WalletDto {
             asset_symbol: symbol.clone(),
             asset_name: asset
                 .map(|a| a.name.to_string())
-                .or_else(|| network.map(|n| n.native_name.to_string()))
+                .or_else(|| if is_token { None } else { network.map(|n| n.native_name.to_string()) })
                 .unwrap_or_else(|| symbol.clone()),
             token_standard: wallet.token_standard.clone(),
             label: wallet.label.clone(),
             address: wallet.address.clone(),
             icon: asset
                 .map(|a| a.icon.to_string())
-                .or_else(|| network.map(|n| n.icon.to_string()))
-                .unwrap_or_else(|| "usdt".into()),
+                .or_else(|| if is_token { None } else { network.map(|n| n.icon.to_string()) })
+                .unwrap_or_else(|| symbol.to_ascii_lowercase()),
             auto_convert: wallet.auto_convert,
             created_at: wallet.created_at,
         }

@@ -13,11 +13,10 @@ use crate::store::{Route, Store, ToastKind};
 #[component]
 pub fn Welcome() -> Element {
     let mut store = use_context::<Store>();
-    let logo = asset!("/assets/logo_kovapay.png");
     rsx! {
         div { class: "welcome",
             div { class: "row", style: "gap:10px;align-items:center",
-                img { src: "{logo}", alt: "KovaPay", style: "height:38px;width:auto;display:block;object-fit:contain" }
+                Wordmark {}
             }
             div { class: "welcome-hero",
                 h1 { class: "welcome-headline", "Crypto arrives. " em { "Naira lands." } }
@@ -38,13 +37,13 @@ pub fn Welcome() -> Element {
                     "Create your account"
                 }
                 button {
-                    class: "btn btn--dark",
+                    class: "btn btn--secondary",
                     r#type: "button",
                     onclick: move |_| store.go(Route::Login),
                     "I already have an account"
                 }
             }
-            p { class: "tiny center mt-16", style: "color:rgba(226,244,232,.42)", "KovaPay · kovapay.online" }
+            p { class: "tiny center mt-16 muted-2", "KovaPay · kovapay.online" }
         }
     }
 }
@@ -56,6 +55,7 @@ pub fn Register() -> Element {
     let mut email = use_signal(|| store.prefs.read().last_email.clone());
     let mut phone = use_signal(String::new);
     let mut password = use_signal(String::new);
+    let mut confirm = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
 
@@ -76,6 +76,7 @@ pub fn Register() -> Element {
         let name = full_name.read().trim().to_string();
         let mail = email.read().trim().to_lowercase();
         let pass = password.read().clone();
+        let confirm_value = confirm.read().clone();
         let phone_value = phone.read().trim().to_string();
         if name.split_whitespace().count() < 2 {
             error.set(Some("Enter your first and last name.".into()));
@@ -87,6 +88,10 @@ pub fn Register() -> Element {
         }
         if !validation::password_valid(&pass, &mail) {
             error.set(Some("Your password does not meet the requirements yet.".into()));
+            return;
+        }
+        if pass != confirm_value {
+            error.set(Some("The two passwords do not match.".into()));
             return;
         }
         error.set(None);
@@ -114,7 +119,7 @@ pub fn Register() -> Element {
 
     rsx! {
         div { class: "screen screen--dark auth-screen",
-            AppBar { title: "Create account".to_string(), back: true, dark: true }
+            AppBar { title: "Create account".to_string(), back: true }
             h2 { class: "h2", "Open your KovaPay account" }
             p { class: "small muted mt-8", "It takes about two minutes. You can add wallets and naira accounts right after." }
 
@@ -142,13 +147,19 @@ pub fn Register() -> Element {
                     placeholder: "At least 8 characters".to_string(),
                     secure: true,
                 }
+                Field {
+                    label: "Confirm password".to_string(),
+                    value: confirm,
+                    placeholder: "Re-enter your password".to_string(),
+                    secure: true,
+                }
             }
 
             div { class: "card card--tight mt-12",
                 for (label, met) in rule_rows {
                     div { class: "row gap-8", style: "padding:4px 0",
                         span {
-                            style: if met { "color:#00BE53;display:flex" } else { "color:#B9C6BD;display:flex" },
+                            style: if met { "color:#0EA85F;display:flex" } else { "color:#9AAEA4;display:flex" },
                             Icon { name: "check", size: 14 }
                         }
                         span { class: if met { "tiny" } else { "tiny muted" }, "{label}" }
@@ -168,7 +179,7 @@ pub fn Register() -> Element {
                 onclick: submit,
                 if loading { "Creating account…" } else { "Continue" }
             }
-            p { class: "tiny center mt-12", style: "color:rgba(226,244,232,.55)",
+            p { class: "tiny center mt-12 muted",
                 "By continuing you agree to KovaPay's terms and privacy policy."
             }
             button {
@@ -264,7 +275,7 @@ pub fn VerifyEmail() -> Element {
 
     rsx! {
         div { class: "screen screen--dark auth-screen",
-            AppBar { title: "Verify email".to_string(), back: true, dark: true }
+            AppBar { title: "Verify email".to_string(), back: true }
             h2 { class: "h2", "Check your inbox" }
             p { class: "small muted mt-8",
                 "We sent a 6-digit code to " strong { "{email}" } ". It expires in 15 minutes."
@@ -383,7 +394,7 @@ pub fn Login() -> Element {
 
     rsx! {
         div { class: "screen screen--dark auth-screen",
-            AppBar { title: "Sign in".to_string(), back: true, dark: true }
+            AppBar { title: "Sign in".to_string(), back: true }
             h2 { class: "h2", "Welcome back" }
             p { class: "small muted mt-8", "Sign in to your ledger, wallets and payouts." }
             div { class: "stack mt-24",
@@ -507,7 +518,7 @@ pub fn Forgot() -> Element {
 
     rsx! {
         div { class: "screen screen--dark auth-screen",
-            AppBar { title: "Reset password".to_string(), back: true, dark: true }
+            AppBar { title: "Reset password".to_string(), back: true }
             h2 { class: "h2", "Let's get you back in" }
             p { class: "small muted mt-8",
                 "Enter the email on your account and we'll send a 6-digit reset code."
@@ -592,7 +603,7 @@ pub fn ResetPassword() -> Element {
 
     rsx! {
         div { class: "screen screen--dark auth-screen",
-            AppBar { title: "New password".to_string(), back: true, dark: true }
+            AppBar { title: "New password".to_string(), back: true }
             h2 { class: "h2", "Set a new password" }
             p { class: "small muted mt-8", "We sent a reset code to {email}." }
             if !demo.is_empty() {
@@ -613,7 +624,7 @@ pub fn ResetPassword() -> Element {
                 for (label, met) in rules {
                     div { class: "row gap-8", style: "padding:4px 0",
                         span {
-                            style: if met { "color:#00BE53;display:flex" } else { "color:#B9C6BD;display:flex" },
+                            style: if met { "color:#0EA85F;display:flex" } else { "color:#9AAEA4;display:flex" },
                             Icon { name: "check", size: 14 }
                         }
                         span { class: if met { "tiny" } else { "tiny muted" }, "{label}" }
@@ -714,7 +725,7 @@ pub fn SetupPin() -> Element {
     rsx! {
         div { class: "screen screen--dark auth-screen",
             if changing {
-                AppBar { title: title.to_string(), back: true, dark: true }
+                AppBar { title: title.to_string(), back: true }
             }
             div { class: "col gap-8 center mt-16",
                 div { class: "success-burst", Icon { name: "lock", size: 30 } }
@@ -757,24 +768,23 @@ pub fn Unlock() -> Element {
         .map(|p| p.first_name())
         .unwrap_or_else(|| "there".into());
 
-    let logo = asset!("/assets/logo_kovapay.png");
     rsx! {
         div { class: "screen screen--dark",
             div { class: "col center", style: "margin-top:40px",
-                img { src: "{logo}", alt: "KovaPay", style: "height:42px;width:auto;display:block;object-fit:contain;margin:0 auto" }
+                Wordmark {}
             }
             div { class: "col gap-8 center", style: "margin-top:36px",
                 div { class: "avatar avatar--dark", style: "width:52px;height:52px;font-size:16px",
                     {store.profile.read().as_ref().map(|p| p.initials()).unwrap_or_else(|| "K".into())}
                 }
-                h2 { class: "h2", style: "color:#F2F7F3", "Hello, {name}" }
-                p { class: "small", style: "color:rgba(226,244,232,.6)", "Enter your PIN to unlock KovaPay" }
+                h2 { class: "h2", "Hello, {name}" }
+                p { class: "small muted", "Enter your PIN to unlock KovaPay" }
             }
             div { class: "mt-24",
                 PinDots { count: dots, error: has_error, dark: true }
             }
             if !err.is_empty() {
-                p { class: "center mt-8", style: "color:#FF9B92;font-size:12.5px", "{err}" }
+                p { class: "center mt-8", style: "color:#E5484D;font-size:12.5px", "{err}" }
             }
             div { class: "mt-20",
                 PinPad {
@@ -785,7 +795,7 @@ pub fn Unlock() -> Element {
                 }
             }
             if busy {
-                p { class: "tiny center mt-12", style: "color:rgba(226,244,232,.5)", "Checking…" }
+                p { class: "tiny center mt-12 muted-2", "Checking…" }
             }
             div { class: "mt-auto" }
         }

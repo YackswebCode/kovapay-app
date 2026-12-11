@@ -193,11 +193,19 @@ impl Store {
     /// Navigates forward, remembering where the user came from.
     pub fn go(mut self, route: Route) {
         let current = self.route.read().clone();
+        let is_tab = route.is_tab();
         if current != route {
-            if route.is_tab() {
+            if is_tab {
                 self.history.write().clear();
             } else {
                 self.history.write().push(current);
+            }
+            // Mirror pushed screens into WebView history so the Android back key
+            // rewinds in-app instead of closing the app.
+            if !is_tab {
+                let _ = document::eval(
+                    "try { history.pushState({ kova: 1 }, ''); window.__kovaDepth = (window.__kovaDepth || 0) + 1; } catch (e) {}",
+                );
             }
         }
         self.route.set(route);
@@ -207,11 +215,35 @@ impl Store {
     pub fn reset_to(mut self, route: Route) {
         self.history.write().clear();
         self.route.set(route);
+        // Reset the browser-side depth so a tab never unwinds pre-login screens.
+        let _ = document::eval("try { window.__kovaDepth = 0; } catch (e) {}");
     }
 
+    /// Pops one screen when the WebView reports a back navigation (hardware
+    /// back key or an in-app back button that called `history.back()`).
+    pub fn pop_route(mut self) {
+        if let Some(previous) = self.history.write().pop() {
+            self.route.set(previous);
+        }
+    }
+
+    /// In-app back: drive the WebView history so the hardware back key and the
+    /// back button share one path. Falls back to the Rust stack if the browser
+    /// has no entry for us.
     pub fn back(mut self) {
-        let previous = self.history.write().pop();
-        self.route.set(previous.unwrap_or(Route::Home));
+        if self.history.read().is_empty() {
+            self.route.set(Route::Home);
+            return;
+        }
+        spawn(async move {
+            let mut eval = document::eval(
+                "if ((window.__kovaDepth || 0) > 0) { history.back(); dioxus.send(true); } else { dioxus.send(false); }",
+            );
+            let went = eval.recv::<bool>().await.unwrap_or(false);
+            if !went {
+                self.pop_route();
+            }
+        });
     }
 
     pub fn notify(mut self, kind: ToastKind, text: impl Into<String>) {

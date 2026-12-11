@@ -635,7 +635,8 @@ fn mock_price(symbol: &str) -> f64 {
 fn mock_address(network: &str, seq: u64) -> String {
     let hex_seed: String = (0..40).map(|i| format!("{:x}", (seq * 31 + i) % 16)).collect();
     match network {
-        "ethereum" | "bsc" | "polygon" | "arbitrum" | "optimism" | "base" | "avalanche" => {
+        "ethereum" | "bsc" | "polygon" | "arbitrum" | "optimism" | "base" | "avalanche"
+        | "fantom" | "cronos" | "linea" | "scroll" | "zksync" | "celo" | "mantle" => {
             format!("0x{hex_seed}")
         }
         "tron" => format!("T{}", &hex_seed[..33].to_uppercase()),

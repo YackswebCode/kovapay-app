@@ -67,11 +67,21 @@ pub fn Wallets() -> Element {
                             div { class: "row gap-12",
                                 AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 42 }
                                 div { class: "col flex1",
-                                    div { class: "row gap-8",
+                                    div { class: "row gap-8 flex1",
                                         span { class: "list-title", "{wallet.asset_symbol}" }
-                                        span { class: "tiny muted", "{wallet.asset_name}" }
+                                        if !wallet.asset_name.is_empty() {
+                                            span { class: "tiny muted", "{wallet.asset_name}" }
+                                        }
                                     }
-                                    span { class: "list-sub", "{wallet.subtitle()}" }
+                                    div { class: "row gap-6 mt-4",
+                                        NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 16 }
+                                        span { class: "list-sub",
+                                            if wallet.network_name.is_empty() { "{wallet.network}" } else { "{wallet.network_name}" }
+                                        }
+                                        if let Some(std) = wallet.token_standard.clone() {
+                                            span { class: "tiny muted", "· {std}" }
+                                        }
+                                    }
                                     span { class: "mono tiny muted mt-4", "{short_address(&wallet.address)}" }
                                 }
                                 span { class: "chev", Icon { name: "chevron_right", size: 16 } }
@@ -173,10 +183,18 @@ pub fn WalletDetail() -> Element {
             AppBar { title: wallet.asset_symbol.clone(), back: true }
             div { class: "col gap-8 center",
                 AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 56 }
-                h2 { class: "h2", "{wallet.asset_name}" }
-                div { class: "row gap-8",
+                h2 { class: "h2",
+                    if wallet.asset_name.is_empty() { "{wallet.asset_symbol}" } else { "{wallet.asset_name}" }
+                }
+                span { class: "tiny muted", "{wallet.asset_symbol}" }
+                div { class: "row gap-8 mt-4",
                     NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 22 }
-                    span { class: "badge badge--neutral", "{wallet.subtitle()}" }
+                    span { class: "badge badge--neutral",
+                        if wallet.network_name.is_empty() { "{wallet.network}" } else { "{wallet.network_name}" }
+                    }
+                    if let Some(std) = wallet.token_standard.clone() {
+                        span { class: "badge badge--neutral", "{std}" }
+                    }
                 }
                 if let Some(held) = held.clone() {
                     span { class: "small muted mt-4", "Balance {crypto_amount(&held)} {wallet.asset_symbol}" }
@@ -186,6 +204,7 @@ pub fn WalletDetail() -> Element {
             div { class: "mt-24",
                 QrView { data: wallet.address.clone(), size: 250 }
             }
+
 
             div { class: "card mt-20",
                 div { class: "eyebrow", "Your address" }
@@ -383,7 +402,16 @@ pub fn CreateWallet() -> Element {
 
             if !assets.is_empty() {
                 div { class: "section",
-                    SectionHead { title: "Asset".to_string(), hint: "Optional".to_string() }
+                    SectionHead {
+                        title: "Asset".to_string(),
+                        hint: format!(
+                            "{} if none",
+                            catalog
+                                .as_ref()
+                                .and_then(|c| c.network(&selected).map(|n| n.native_symbol.clone()))
+                                .unwrap_or_default()
+                        ),
+                    }
                     div { class: "row wrap gap-8",
                         for item in assets.iter().cloned() {
                             button {

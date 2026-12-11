@@ -38,8 +38,8 @@ const VIEWPORT_JS: &str = r#"
     theme.setAttribute('name', 'theme-color');
     head.appendChild(theme);
   }
-  theme.setAttribute('content', '#07110D');
-  document.documentElement.style.background = '#07110D';
+  theme.setAttribute('content', '#F4F8F5');
+  document.documentElement.style.background = '#F4F8F5';
 })();
 "#;
 
@@ -54,6 +54,31 @@ fn App() -> Element {
 
     use_effect(move || {
         store.boot();
+    });
+
+    // Bridge the WebView history to the in-app route stack so the Android back
+    // key (and any popstate) returns to the previous screen instead of exiting.
+    use_effect(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__kovaDepth = window.__kovaDepth || 0;
+                window.__kovaPop = function () {
+                  dioxus.send('back');
+                };
+                window.addEventListener('popstate', function () {
+                  window.__kovaDepth = Math.max(0, (window.__kovaDepth || 0) - 1);
+                  dioxus.send('back');
+                });
+                "#,
+            );
+            loop {
+                match eval.recv::<String>().await {
+                    Ok(_) => store.pop_route(),
+                    Err(_) => break,
+                }
+            }
+        });
     });
 
     use_effect(move || {

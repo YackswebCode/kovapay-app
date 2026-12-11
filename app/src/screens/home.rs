@@ -216,8 +216,18 @@ pub fn Home() -> Element {
                                     AssetGlyph { symbol: wallet.asset_symbol.clone(), size: 30 }
                                     NetworkGlyph { icon: wallet.network.clone(), label: wallet.network_name.clone(), size: 22 }
                                 }
-                                div { class: "tiny muted mt-6", "{wallet.network_name}" }
-                                div { class: "list-title mt-12", "{wallet.asset_symbol}" }
+                                div { class: "row gap-6 mt-10",
+                                    span { class: "list-title", "{wallet.asset_symbol}" }
+                                    if !wallet.asset_name.is_empty() {
+                                        span { class: "tiny muted flex1", "{wallet.asset_name}" }
+                                    }
+                                }
+                                div { class: "tiny muted mt-4",
+                                    if wallet.network_name.is_empty() { "{wallet.network}" } else { "on {wallet.network_name}" }
+                                    if let Some(std) = wallet.token_standard.clone() {
+                                        " · {std}"
+                                    }
+                                }
                                 div { class: "mono tiny muted mt-4", "{short_address(&wallet.address)}" }
                             }
                         }

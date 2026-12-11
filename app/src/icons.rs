@@ -186,18 +186,41 @@ fn glyph(name: &str) -> Element {
 }
 
 /// Asset icon from the cryptocurrency-icons CDN, with a branded fallback.
+/// The letter sits *behind* the image and only appears when the CDN icon
+/// fails to load, so real icons are never covered by a letter.
 #[component]
 pub fn AssetGlyph(symbol: String, #[props(default = 42)] size: u32) -> Element {
     let sym = symbol.trim().to_ascii_lowercase();
     let url = crypto_svg_url(&sym);
     let (bg, fg, glyph, font_size) = style_for(&symbol);
+    // Unknown tokens fall back to their first letter, never to a bullet.
+    let initials = symbol
+        .trim()
+        .chars()
+        .next()
+        .unwrap_or('?')
+        .to_uppercase()
+        .to_string();
+    let fallback = if glyph == "•" { initials } else { glyph.to_string() };
     let radius = (size as f32 * 0.32).round() as u32;
+    let mut failed = use_signal(|| false);
+    let show_letter = *failed.read();
     rsx! {
         div {
-            style: "width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;flex:none;background-color:{bg};background-image:url('{url}');background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;position:relative",
-            span {
-                style: "position:relative;z-index:0;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;opacity:.9",
-                "{glyph}"
+            style: "width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;flex:none;background-color:{bg};display:flex;align-items:center;justify-content:center;position:relative",
+            if show_letter {
+                span {
+                    style: "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif",
+                    "{fallback}"
+                }
+            } else {
+                img {
+                    src: "{url}",
+                    alt: "",
+                    draggable: "false",
+                    style: "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block",
+                    onerror: move |_| failed.set(true),
+                }
             }
         }
     }
@@ -212,12 +235,24 @@ pub fn NetworkGlyph(icon: String, label: String, #[props(default = 42)] size: u3
     let radius = (size as f32 * 0.32).round() as u32;
     let initials = label.chars().next().unwrap_or('N').to_uppercase().to_string();
     let fallback = if glyph == "•" { initials } else { glyph.to_string() };
+    let mut failed = use_signal(|| false);
+    let show_letter = *failed.read();
     rsx! {
         div {
-            style: "width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;flex:none;background-color:{bg};background-image:url('{url}');background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;position:relative;border:1px solid rgba(255,255,255,.08);",
-            span {
-                style: "position:relative;z-index:0;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;opacity:.9",
-                "{fallback}"
+            style: "width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;flex:none;background-color:{bg};display:flex;align-items:center;justify-content:center;position:relative;border:1px solid rgba(16,52,36,.08);",
+            if show_letter {
+                span {
+                    style: "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:{fg};font-size:{font_size}px;font-weight:700;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif",
+                    "{fallback}"
+                }
+            } else {
+                img {
+                    src: "{url}",
+                    alt: "",
+                    draggable: "false",
+                    style: "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block",
+                    onerror: move |_| failed.set(true),
+                }
             }
         }
     }
@@ -243,6 +278,11 @@ fn network_icon_symbol(icon: &str, label: &str) -> String {
         "op" | "optimism" => "eth".into(),
         "base" => "eth".into(),
         "avax" | "avalanche" => "avax".into(),
+        "ftm" | "fantom" => "ftm".into(),
+        "cro" | "cronos" => "cro".into(),
+        "linea" | "scroll" | "zksync" => "eth".into(),
+        "celo" => "celo".into(),
+        "mnt" | "mantle" => "mnt".into(),
         "ltc" | "litecoin" => "ltc".into(),
         "doge" | "dogecoin" => "doge".into(),
         "xrp" => "xrp".into(),
@@ -281,6 +321,22 @@ fn style_for(symbol: &str) -> (&'static str, &'static str, &'static str, u32) {
         "XRP" => ("#23292F", "#FFFFFF", "X", 22),
         "XLM" => ("#0B0E11", "#00D05A", "X", 22),
         "DAI" => ("#F5AC37", "#1A1A1A", "D", 22),
+        "LINK" => ("#2A5ADA", "#FFFFFF", "L", 22),
+        "UNI" => ("#FF007A", "#FFFFFF", "U", 22),
+        "WBTC" => ("#F7931A", "#FFFFFF", "₿", 22),
+        "BTCB" => ("#F7931A", "#FFFFFF", "₿", 22),
+        "CBBTC" => ("#0052FF", "#FFFFFF", "₿", 22),
+        "WETH" => ("#627EEA", "#FFFFFF", "Ξ", 22),
+        "ARB" => ("#213147", "#28A0F0", "A", 22),
+        "OP" => ("#FF0420", "#FFFFFF", "O", 22),
+        "AERO" => ("#0E76FD", "#FFFFFF", "A", 22),
+        "CUSD" => ("#FCFF52", "#1A1A1A", "C", 22),
+        "FDUSD" => ("#0F9D58", "#FFFFFF", "F", 22),
+        "CAKE" => ("#592F86", "#FFFFFF", "C", 22),
+        "FTM" => ("#1969FF", "#FFFFFF", "F", 22),
+        "CRO" => ("#103E93", "#FFFFFF", "C", 22),
+        "CELO" => ("#FCFF52", "#1A1A1A", "C", 22),
+        "MNT" => ("#1B1B1F", "#FFFFFF", "M", 22),
         _ => ("#123524", "#7AE7A8", "•", 22),
     }
 }
